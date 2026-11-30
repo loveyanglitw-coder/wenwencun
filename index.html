@@ -890,15 +890,16 @@ function stockView(m) {
 }
 // 總覽黑欄「外幣」：各幣別持有、匯率、台幣現值與匯差損益
 /* ---------- 大盤比較：追蹤股票自掛牌日起的漲幅 vs 同期加權指數 ---------- */
-const CMP = {}; // code -> { st:'load'|'ok'|'err', rows:[[date, close]], day }
+const CMP = {}; // code -> { st:'load'|'ok'|'err', rows:[[date, close]], ref:掛牌日參考價（ETF＝掛牌淨值）, day }
+const CMP_NAV = ['00403A', '00400A']; // 這幾檔的起點用掛牌淨值，不用掛牌日收盤價
 const FM = (ds, id, sd) => fetch(`https://api.finmindtrade.com/api/v4/data?dataset=${ds}&data_id=${encodeURIComponent(id)}&start_date=${sd}`).then(r => r.json()).then(j => { if (j.status !== 200) throw new Error(j.msg || 'FinMind'); return j.data || []; });
 function cmpLoad(code) {
   if (CMP[code] && CMP[code].st !== 'err') return;
-  const key = 'wwc-cmp3-' + code, day = todayISO();
+  const key = 'wwc-cmp4-' + code, day = todayISO();
   try { const c = JSON.parse(localStorage.getItem(key) || 'null'); if (c && c.day === day) { CMP[code] = c; return; } } catch (x) {}
   CMP[code] = { st: 'load' };
-  FM('TaiwanStockPrice', code, '1990-01-01').then(d => d.filter(r => r.close > 0).map(r => [r.date, r.close]))
-    .then(rows => { CMP[code] = { st: rows.length ? 'ok' : 'err', rows, day }; if (rows.length) try { localStorage.setItem(key, JSON.stringify(CMP[code])); } catch (x) {} })
+  FM('TaiwanStockPrice', code, '1990-01-01').then(d => d.filter(r => r.close > 0))
+    .then(d => { const rows = d.map(r => [r.date, r.close]), ref = d.length ? +(d[0].close - (d[0].spread || 0)).toFixed(2) : null; CMP[code] = { st: rows.length ? 'ok' : 'err', rows, ref, day }; if (rows.length) try { localStorage.setItem(key, JSON.stringify(CMP[code])); } catch (x) {} })
     .catch(() => { CMP[code] = { st: 'err' }; })
     .then(() => { if (V.heroView === 'mkt') render(); });
 }
@@ -908,9 +909,10 @@ function cmpCalc(code) {
   const im = new Map(ix.rows), pts = s.rows.filter(r => im.has(r[0]));
   if (pts.length < 2) return null;
   const a = pts[0], z = pts[pts.length - 1];
-  const p0 = a[1], p1 = z[1], i0 = im.get(a[0]), i1 = im.get(z[0]);
+  const nav = CMP_NAV.includes(code) && !(a[0] !== s.rows[0][0]) && s.ref > 0;
+  const p0 = nav ? s.ref : a[1], p1 = z[1], i0 = im.get(a[0]), i1 = im.get(z[0]);
   const sr = p1 / p0 - 1, ir = i1 / i0 - 1;
-  return { listed: s.rows[0][0], from: a[0], to: z[0], late: a[0] !== s.rows[0][0], p0, p1, i0, i1, sr, ir, gap: sr - ir,
+  return { nav, listed: s.rows[0][0], from: a[0], to: z[0], late: a[0] !== s.rows[0][0], p0, p1, i0, i1, sr, ir, gap: sr - ir,
     pEq: p0 * (1 + ir), iEq: i0 * (1 + sr) }; // 跟大盤同漲的股價、照股價漲幅換算的指數
 }
 function heroMkt() {
@@ -929,7 +931,7 @@ function heroMkt() {
     if (!c) return `<div style="display:flex;flex-direction:column;gap:6px">${title}<div class="hrow"><span>${!st || st.st === 'load' || !ix || ix.st === 'load' ? '資料載入中…' : st.st === 'err' ? '暫時抓不到資料，稍後再打開' : '交易日太少，還不能比較'}</span></div></div>`;
     const win = c.gap >= 0;
     return `<div style="display:flex;flex-direction:column;gap:7px">${title}
-      <div class="hrow"><span>股價 <span class="num">${grp(c.p0, 2)} → ${grp(c.p1, 2)}</span></span><span>${dv(c.p1 - c.p0, 2, ' 元')}　${pc(c.sr)}</span></div>
+      <div class="hrow"><span>${c.nav ? '掛牌淨值' : '股價'} <span class="num">${grp(c.p0, 2)} → ${grp(c.p1, 2)}</span></span><span>${dv(c.p1 - c.p0, 2, ' 元')}　${pc(c.sr)}</span></div>
       <div class="hrow"><span>大盤 <span class="num">${grp(c.i0, 0)} → ${grp(c.i1, 0)}</span></span><span>${dv(c.i1 - c.i0, 0, ' 點')}　${pc(c.ir)}</span></div>
       <div class="hrow"><span>漲幅差距</span><span><b>${win ? '贏' : '輸'}大盤</b> <span class="num ${cc(c.gap)}">${grp(Math.abs(c.gap) * 100, 2)}</span> 個百分點</span></div>
       <div class="hrow"><span>跟大盤同漲應為</span><span><span class="num">${grp(c.pEq, 2)} 元</span>　實際差 ${dv(c.p1 - c.pEq, 2, ' 元')}</span></div>
@@ -937,7 +939,7 @@ function heroMkt() {
       ${c.late ? `<div class="lbl" style="font-size:11px">大盤資料從 ${dt(c.from)} 起，從這天開始比</div>` : ''}</div>`;
   };
   return `${head}${T.map(card).join('<div style="height:1px;background:rgba(255,255,255,.1)"></div>')}
-    <div class="lbl" style="font-size:11px;line-height:1.5">以掛牌日收盤價、當天加權指數收盤為起點，比到最新交易日${last ? '（' + dt(last[0]) + '）' : ''}；股價不含配息。資料來源 FinMind。</div>`;
+    <div class="lbl" style="font-size:11px;line-height:1.5">以掛牌日收盤價（${CMP_NAV.join('、')} 用掛牌淨值）、當天加權指數收盤為起點，比到最新交易日收盤${last ? '（' + dt(last[0]) + '）' : ''}；股價不含配息。資料來源 FinMind。</div>`;
 }
 function heroFx(a, m) {
   const F = m.holds.filter(h => isFX(h.code));
@@ -1433,7 +1435,7 @@ const MANUAL = [
     ['股票', '只算股票：總價值（市值）、總成本、未實現／已實現損益、本月與下月可領股息。外幣不算在這裡。'],
     ['帳戶資金', '帳戶現值＝帳戶餘額＋股票與外幣市值。投資總額＝存入－出金（＋用定期定額或其他來源還的借款、外幣存入）。帳戶餘額＝存入－出金－買進花費＋賣出淨收入＋現金股利－利息＋借入－從帳戶扣的還款。'],
     ['外幣', '每個幣別的持有金額、今日匯率、台幣市值和匯差損益。'],
-    ['大盤', '在「設定」→「大盤比較・追蹤股票」加入代號後，這裡會列出每檔股票從掛牌日到最新交易日的漲幅、同期加權指數的漲幅與點數、兩者差幾個百分點，以及「跟大盤同漲應為多少元」「照股價漲幅換算大盤應為幾點」。以掛牌日收盤為起點，股價不含配息。'],
+    ['大盤', '在「設定」→「大盤比較・追蹤股票」加入代號後，這裡會列出每檔股票從掛牌日到最新交易日的漲幅、同期加權指數的漲幅與點數、兩者差幾個百分點，以及「跟大盤同漲應為多少元」「照股價漲幅換算大盤應為幾點」。以掛牌日收盤為起點（00403A、00400A 用掛牌淨值），股價不含配息。'],
     ['借款', '未還清的借款餘額、累積利息、扣除借款後淨值。每一筆借入是一張卡片，可左右滑。'],
     ['上方的台幣／日幣／美元', '把整個 App 的金額改用該幣別顯示，只是換算顯示，不會改到資料。']
   ]],
