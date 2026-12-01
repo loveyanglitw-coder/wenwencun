@@ -1413,7 +1413,7 @@ function pageAccounts(a0, m0) {
       <div class="row"><div class="main"><span style="font-size:15px">股利入帳方式</span><span class="st">${S.settings.divMode === 'auto' ? '發放日自動入帳（利息需事後補填）' : '公告後列入「待確認」，你填利息後按完成入帳'}</span></div><button class="btn small" data-a="divMode">${S.settings.divMode === 'auto' ? '自動入帳' : '待確認'}</button></div>
       <div class="row" style="flex-direction:column;align-items:stretch;gap:10px"><div class="main"><span style="font-size:15px">大盤比較・追蹤股票</span><span class="st">總覽黑欄「大盤」分頁會顯示這些股票從掛牌日到最新交易日的漲幅，跟同期大盤差多少（最多 10 檔）</span></div>
         ${(S.settings.track || []).length ? `<div style="display:flex;gap:6px;flex-wrap:wrap">${S.settings.track.map(c => `<span class="tag" style="display:inline-flex;align-items:center;gap:6px;padding:4px 6px 4px 10px"><b class="num">${esc(c)}</b> ${esc(stockName(c))}<button class="btn small ghost" style="min-height:0;padding:2px 8px" data-a="trackDel" data-v="${esc(c)}" aria-label="移除 ${esc(c)}">✕</button></span>`).join('')}</div>` : ''}
-        <div style="display:flex;gap:8px"><input id="trackAdd" class="num" style="flex:1;border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--card)" maxlength="6" placeholder="輸入代號，例：0056" aria-label="追蹤股票代號"><button class="btn small primary" data-a="trackAdd">加入</button></div></div>
+        <div style="display:flex;gap:8px"><span class="pick-wrap" style="position:relative;flex:1"><input id="trackAdd" style="width:100%;border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--card)" maxlength="20" placeholder="代號或名稱，例：0056、高股息" autocomplete="off" autocapitalize="characters" spellcheck="false" role="combobox" aria-autocomplete="list" aria-controls="track-sugg" aria-label="追蹤股票代號或名稱"><div id="track-sugg" class="sugg" role="listbox" hidden></div></span><button class="btn small primary" data-a="trackAdd">加入</button></div></div>
       ${sw('nhiOn', S.settings.nhiOn, '扣二代健保補充保費', '單筆股利滿 $20,000 扣 2.11%')}
       ${sw('hide', S.settings.hide, '隱藏金額', '在人多的地方打開 App 時使用')}
       <div class="row"><div class="main"><span style="font-size:15px">股價與除權息資料</span><span class="st">${MARKET ? '每個交易日 15:00 從 Yahoo股市自動更新・最後更新 ' + esc(MARKET.updated || MARKET.date || '') : '每個交易日 15:00 從 Yahoo股市自動更新（尚未收到第一次資料）'}</span></div>${window.APP_REPO ? `<a class="btn small" href="https://github.com/${esc(window.APP_REPO)}/actions" target="_blank" rel="noopener">立即更新</a>` : ''}</div>
@@ -1435,7 +1435,7 @@ const MANUAL = [
     ['股票', '只算股票：總價值（市值）、總成本、未實現／已實現損益、本月與下月可領股息。外幣不算在這裡。'],
     ['帳戶資金', '帳戶現值＝帳戶餘額＋股票與外幣市值。投資總額＝存入－出金（＋用定期定額或其他來源還的借款、外幣存入）。帳戶餘額＝存入－出金－買進花費＋賣出淨收入＋現金股利－利息＋借入－從帳戶扣的還款。'],
     ['外幣', '每個幣別的持有金額、今日匯率、台幣市值和匯差損益。'],
-    ['大盤', '在「設定」→「大盤比較・追蹤股票」加入代號後，這裡會列出每檔股票從掛牌日到最新交易日的漲幅、同期加權指數的漲幅與點數、兩者差幾個百分點，以及「跟大盤同漲應為多少元」「照股價漲幅換算大盤應為幾點」。以掛牌日收盤為起點（00403A、00400A 用掛牌淨值），股價不含配息。'],
+    ['大盤', '在「設定」→「大盤比較・追蹤股票」輸入代號或名稱（會跳出建議，點一下就加入）後，這裡會列出每檔股票從掛牌日到最新交易日的漲幅、同期加權指數的漲幅與點數、兩者差幾個百分點，以及「跟大盤同漲應為多少元」「照股價漲幅換算大盤應為幾點」。以掛牌日收盤為起點（00403A、00400A 用掛牌淨值），股價不含配息。'],
     ['借款', '未還清的借款餘額、累積利息、扣除借款後淨值。每一筆借入是一張卡片，可左右滑。'],
     ['上方的台幣／日幣／美元', '把整個 App 的金額改用該幣別顯示，只是換算顯示，不會改到資料。']
   ]],
@@ -1829,7 +1829,7 @@ document.addEventListener('click', e => {
     case 'loanInt': openSheet('lint'); render(); return;
     case 'heroView': V.heroView = v; try { localStorage.setItem('wwc-hero', v); } catch (x) {} break;
     case 'trackDel': S.settings.track = (S.settings.track || []).filter(c => c !== v); persist(); break;
-    case 'trackAdd': { const el2 = $('#trackAdd'), code = (el2 && el2.value || '').trim().toUpperCase(); if (!/^[0-9A-Z]{4,6}$/.test(code)) { toast('請輸入正確的股票代號'); return; } const tr = S.settings.track = S.settings.track || []; if (tr.includes(code)) { toast(code + ' 已經在追蹤清單'); return; } if (tr.length >= 10) { toast('最多追蹤 10 檔'); return; } tr.push(code); persist(); toast(code + ' ' + (stockName(code) || '') + ' 已加入'); break; }
+    case 'trackAdd': { const el2 = $('#trackAdd'), raw = (el2 && el2.value || '').trim(), s1 = trackList(raw)[0], code = /^[0-9A-Z]{4,6}$/i.test(raw) ? raw.toUpperCase() : s1 ? s1.code : raw.toUpperCase(); if (!/^[0-9A-Z]{4,6}$/.test(code)) { toast('請輸入正確的股票代號'); return; } const tr = S.settings.track = S.settings.track || []; if (tr.includes(code)) { toast(code + ' 已經在追蹤清單'); return; } if (tr.length >= 10) { toast('最多追蹤 10 檔'); return; } tr.push(code); persist(); toast(code + ' ' + (stockName(code) || '') + ' 已加入'); break; }
     case 'tgtEdit': V.tgtEdit = !V.tgtEdit; break;
     case 'tgtDel': { const a0 = acc(); a0.targets = (a0.targets || []).filter((_, i) => i !== +v); persist(); break; }
     case 'tgtAdd': {
@@ -2080,6 +2080,32 @@ document.addEventListener('keydown', e => {
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); i = (i + (e.key === 'ArrowDown' ? 1 : btns.length - 1)) % btns.length; btns.forEach((b, j) => b.classList.toggle('on', j === i)); }
   else if (e.key === 'Enter') { e.preventDefault(); e.target.value = btns[Math.max(0, i)].dataset.tpick; tgtSugg(''); const l = $('#tgt-lots'); if (l) l.focus(); }
   else if (e.key === 'Escape') tgtSugg('');
+});
+// 大盤比較・追蹤股票：代號欄的關鍵字建議（代號或名稱，台股才有，不含日股與外幣）
+function trackList(q) { const tr = S.settings.track || []; return suggestCodes(q).filter(x => !isJP(x.code) && !isFX(x.code)).map(x => Object.assign(x, { on: tr.includes(x.code) })); }
+function trackSugg(q) {
+  const box = $('#track-sugg'); if (!box) return;
+  q = String(q || '').trim();
+  const list = q ? trackList(q) : [];
+  if (!list.length) { box.hidden = true; box.innerHTML = ''; return; }
+  box.innerHTML = list.map((x, i) => `<button type="button" role="option" data-kpick="${esc(x.code)}" class="${i === 0 ? 'on' : ''}"><b>${hl(x.code, q)}</b><span>${hl(x.name, q)}</span>${x.on ? '<span class="tag">已追蹤</span>' : x.held ? '<span class="tag">持有中</span>' : ''}</button>`).join('');
+  box.hidden = false;
+}
+function trackPick(code) { const el = $('#trackAdd'); if (el) el.value = code; trackSugg(''); const b = document.querySelector('[data-a="trackAdd"]'); if (b) b.click(); }
+document.addEventListener('input', e => { if (e.target.id === 'trackAdd') trackSugg(e.target.value); });
+document.addEventListener('pointerdown', e => {
+  const b = e.target.closest('[data-kpick]');
+  if (b) { e.preventDefault(); trackPick(b.dataset.kpick); }
+  else if (!e.target.closest('#trackAdd')) trackSugg('');
+});
+document.addEventListener('keydown', e => {
+  if (e.target.id !== 'trackAdd') return;
+  const box = $('#track-sugg');
+  if (!box || box.hidden) { if (e.key === 'Enter') { e.preventDefault(); const b = document.querySelector('[data-a="trackAdd"]'); if (b) b.click(); } return; }
+  const btns = [...box.querySelectorAll('[data-kpick]')]; let i = btns.findIndex(b => b.classList.contains('on'));
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); i = (i + (e.key === 'ArrowDown' ? 1 : btns.length - 1)) % btns.length; btns.forEach((b, j) => b.classList.toggle('on', j === i)); }
+  else if (e.key === 'Enter') { e.preventDefault(); trackPick(btns[Math.max(0, i)].dataset.kpick); }
+  else if (e.key === 'Escape') trackSugg('');
 });
 function hideSugg() { const box = $('#x-sugg'); if (box) { box.hidden = true; box.innerHTML = ''; } }
 function pickCode(code) {
