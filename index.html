@@ -890,44 +890,54 @@ function stockView(m) {
 }
 // 總覽黑欄「外幣」：各幣別持有、匯率、台幣現值與匯差損益
 /* ---------- 大盤比較：追蹤股票自掛牌日起的漲幅 vs 同期加權指數 ---------- */
-const CMP = {}; // code -> { st:'load'|'ok'|'err', rows:[[date, close]], ref:掛牌日參考價（ETF＝掛牌淨值）, day }
+const CMP = {}; // 只存需要的幾個點：個股 { first:掛牌日[日期,收盤], a:可和大盤比的第一天, last:最新[日期,收盤] }；大盤 { vals:{日期:收盤}, last }
 const CMP_NAV = { '00403A': 10.24, '00400A': 10.89 }; // 這幾檔的起點用投信公布的掛牌淨值，不用掛牌日收盤價
+const CMP_V = 'wwc-cmp5-', IX_FROM = '1999-01-05'; // FinMind 加權指數從 1999/01/05 起
+let IX_FULL = null; // 這次打開抓到的整串加權指數（只放記憶體，不存手機）
+try { Object.keys(localStorage).filter(k => k.startsWith('wwc-cmp') && !k.startsWith(CMP_V)).forEach(k => localStorage.removeItem(k)); } catch (x) {} // 清掉舊格式的快取
 const FM = (ds, id, sd) => fetch(`https://api.finmindtrade.com/api/v4/data?dataset=${ds}&data_id=${encodeURIComponent(id)}&start_date=${sd}`).then(r => r.json()).then(j => { if (j.status !== 200) throw new Error(j.msg || 'FinMind'); return j.data || []; });
-function cmpLoad(code) {
-  if (CMP[code] && CMP[code].st !== 'err') return;
-  const key = 'wwc-cmp4-' + code, day = todayISO();
-  try { const c = JSON.parse(localStorage.getItem(key) || 'null'); if (c && c.day === day) { CMP[code] = c; return; } } catch (x) {}
+const cmpSave = code => { try { localStorage.setItem(CMP_V + code, JSON.stringify(CMP[code])); } catch (x) {} };
+function cmpLoad(code, force) {
+  if (!force && CMP[code] && CMP[code].st !== 'err') return;
+  const day = todayISO();
+  if (!force) try { const c = JSON.parse(localStorage.getItem(CMP_V + code) || 'null'); if (c && c.day === day) { CMP[code] = c; return; } } catch (x) {}
   CMP[code] = { st: 'load' };
-  FM('TaiwanStockPrice', code, '1990-01-01').then(d => d.filter(r => r.close > 0))
-    .then(d => { const rows = d.map(r => [r.date, r.close]), ref = d.length ? +(d[0].close - (d[0].spread || 0)).toFixed(2) : null; CMP[code] = { st: rows.length ? 'ok' : 'err', rows, ref, day }; if (rows.length) try { localStorage.setItem(key, JSON.stringify(CMP[code])); } catch (x) {} })
-    .catch(() => { CMP[code] = { st: 'err' }; })
-    .then(() => { if (V.heroView === 'mkt') render(); });
+  FM('TaiwanStockPrice', code, '1990-01-01').then(d => d.filter(r => r.close > 0).map(r => [r.date, r.close])).then(rows => {
+    if (!rows.length) { CMP[code] = { st: 'err' }; return; }
+    if (code === 'TAIEX') { IX_FULL = rows; CMP.TAIEX = { st: 'ok', vals: {}, last: rows[rows.length - 1], day }; }
+    else CMP[code] = { st: 'ok', first: rows[0], a: rows.find(r => r[0] >= IX_FROM) || null, last: rows[rows.length - 1], day };
+    cmpSave(code);
+  }).catch(() => { CMP[code] = { st: 'err' }; }).then(() => { if (V.heroView === 'mkt') render(); });
 }
-// 每天排程更新的行情檔（data/market.json）比 FinMind 新時，補上最新收盤：個股用 MARKET.prices、大盤用 MARKET.index.TAIEX
-function cmpRows(code) {
+// 大盤某一天的收盤：先看快取；快取沒有就從這次抓到的整串補進快取；都沒有就重新抓一次
+function ixAt(d) {
+  const ix = CMP.TAIEX; if (!ix || ix.st !== 'ok') return null;
+  if (ix.vals[d] > 0) return ix.vals[d];
+  if (IX_FULL) { let v = null; for (const r of IX_FULL) { if (r[0] > d) break; v = r[1]; } if (v) { ix.vals[d] = v; cmpSave('TAIEX'); } return v; }
+  cmpLoad('TAIEX', true); return null;
+}
+// 每天排程更新的行情檔（data/market.json）比較新時，最新收盤用它：個股用 MARKET.prices、大盤用 MARKET.index.TAIEX
+function cmpLast(code) {
   const s = CMP[code]; if (!s || s.st !== 'ok') return null;
-  const rows = s.rows.slice(), last = rows[rows.length - 1];
   const q = code === 'TAIEX' ? MARKET && MARKET.index && MARKET.index.TAIEX : MARKET && MARKET.prices && MARKET.prices[code];
   const d = q && (q.date || MARKET.date), v = q && (code === 'TAIEX' ? q.close : q.price);
-  if (d && v > 0 && (!last || d > last[0])) rows.push([d, v]);
-  return rows;
+  return d && v > 0 && d > s.last[0] ? [d, v] : s.last;
 }
 function cmpCalc(code) {
-  const s = CMP[code], sr0 = cmpRows(code), ir0 = cmpRows('TAIEX');
-  if (!sr0 || !ir0) return null;
-  const im = new Map(ir0), pts = sr0.filter(r => im.has(r[0]));
-  if (pts.length < 2) return null;
-  const a = pts[0], z = pts[pts.length - 1];
-  const nav = CMP_NAV[code] > 0 && a[0] === s.rows[0][0];
-  const p0 = nav ? CMP_NAV[code] : a[1], p1 = z[1], i0 = im.get(a[0]), i1 = im.get(z[0]);
+  const s = CMP[code]; if (!s || s.st !== 'ok' || !s.a) return null;
+  const a = s.a, z = cmpLast(code), zi = cmpLast('TAIEX');
+  const i0 = ixAt(a[0]); if (!i0 || !zi || z[0] <= a[0]) return null;
+  const i1 = zi[0] === z[0] ? zi[1] : ixAt(z[0]) || zi[1];
+  const nav = CMP_NAV[code] > 0 && a[0] === s.first[0];
+  const p0 = nav ? CMP_NAV[code] : a[1], p1 = z[1];
   const sr = p1 / p0 - 1, ir = i1 / i0 - 1;
-  return { nav, listed: s.rows[0][0], from: a[0], to: z[0], late: a[0] !== s.rows[0][0], p0, p1, i0, i1, sr, ir, gap: sr - ir,
+  return { nav, listed: s.first[0], from: a[0], to: z[0], late: a[0] !== s.first[0], p0, p1, i0, i1, sr, ir, gap: sr - ir,
     pEq: p0 * (1 + ir), iEq: i0 * (1 + sr) }; // 跟大盤同漲的股價、照股價漲幅換算的指數
 }
 function heroMkt() {
   const T = (S.settings.track || []).filter(Boolean);
   cmpLoad('TAIEX'); T.forEach(cmpLoad);
-  const ix = CMP.TAIEX, ixr = cmpRows('TAIEX'), last = ixr ? ixr[ixr.length - 1] : null, mi = MARKET && MARKET.index && MARKET.index.TAIEX;
+  const ix = CMP.TAIEX, last = cmpLast('TAIEX'), mi = MARKET && MARKET.index && MARKET.index.TAIEX;
   const cc = v => v > 0 ? 'upc' : v < 0 ? 'downc' : '';
   const pc = v => `<span class="num ${cc(v)}">${v > 0 ? '+' : ''}${grp(v * 100, 2)}%</span>`;
   const dv = (v, d, u) => `<span class="num ${cc(v)}">${v > 0 ? '+' : ''}${grp(v, d)}${u}</span>`;
