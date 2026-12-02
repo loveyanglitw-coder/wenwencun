@@ -893,28 +893,31 @@ function stockView(m) {
 const CMP = {}; // 只存需要的幾個點：個股 { first:掛牌日[日期,收盤], a:可和大盤比的第一天, last:最新[日期,收盤] }；大盤 { vals:{日期:收盤}, last }
 const CMP_NAV = { '00403A': 10.24, '00400A': 10.89 }; // 這幾檔的起點用投信公布的掛牌淨值，不用掛牌日收盤價
 const CMP_V = 'wwc-cmp5-', IX_FROM = '1999-01-05'; // FinMind 加權指數從 1999/01/05 起
-let IX_FULL = null; // 這次打開抓到的整串加權指數（只放記憶體，不存手機）
+let IX_FULL = null, IX_RELOAD = false; // 這次打開抓到的整串加權指數（只放記憶體，不存手機）；快取缺日期時只重抓一次
 try { Object.keys(localStorage).filter(k => k.startsWith('wwc-cmp') && !k.startsWith(CMP_V)).forEach(k => localStorage.removeItem(k)); } catch (x) {} // 清掉舊格式的快取
 const FM = (ds, id, sd) => fetch(`https://api.finmindtrade.com/api/v4/data?dataset=${ds}&data_id=${encodeURIComponent(id)}&start_date=${sd}`).then(r => r.json()).then(j => { if (j.status !== 200) throw new Error(j.msg || 'FinMind'); return j.data || []; });
 const cmpSave = code => { try { localStorage.setItem(CMP_V + code, JSON.stringify(CMP[code])); } catch (x) {} };
 function cmpLoad(code, force) {
-  if (!force && CMP[code] && CMP[code].st !== 'err') return;
+  const cur = CMP[code];
+  if (!force && cur && (cur.st !== 'err' || Date.now() - cur.at < 600000)) return; // 抓失敗的 10 分鐘內不重試，避免一直重抓
   const day = todayISO();
   if (!force) try { const c = JSON.parse(localStorage.getItem(CMP_V + code) || 'null'); if (c && c.day === day) { CMP[code] = c; return; } } catch (x) {}
+  const prev = cur && cur.st === 'ok' ? cur : null; // 重抓失敗時保留原本的快取
   CMP[code] = { st: 'load' };
   FM('TaiwanStockPrice', code, '1990-01-01').then(d => d.filter(r => r.close > 0).map(r => [r.date, r.close])).then(rows => {
-    if (!rows.length) { CMP[code] = { st: 'err' }; return; }
+    if (!rows.length) { CMP[code] = prev || { st: 'err', at: Date.now() }; return; }
     if (code === 'TAIEX') { IX_FULL = rows; CMP.TAIEX = { st: 'ok', vals: {}, last: rows[rows.length - 1], day }; }
     else CMP[code] = { st: 'ok', first: rows[0], a: rows.find(r => r[0] >= IX_FROM) || null, last: rows[rows.length - 1], day };
     cmpSave(code);
-  }).catch(() => { CMP[code] = { st: 'err' }; }).then(() => { if (V.heroView === 'mkt') render(); });
+  }).catch(() => { CMP[code] = prev || { st: 'err', at: Date.now() }; }).then(() => { if (V.heroView === 'mkt') render(); });
 }
 // 大盤某一天的收盤：先看快取；快取沒有就從這次抓到的整串補進快取；都沒有就重新抓一次
 function ixAt(d) {
   const ix = CMP.TAIEX; if (!ix || ix.st !== 'ok') return null;
   if (ix.vals[d] > 0) return ix.vals[d];
   if (IX_FULL) { let v = null; for (const r of IX_FULL) { if (r[0] > d) break; v = r[1]; } if (v) { ix.vals[d] = v; cmpSave('TAIEX'); } return v; }
-  cmpLoad('TAIEX', true); return null;
+  if (!IX_RELOAD) { IX_RELOAD = true; cmpLoad('TAIEX', true); }
+  return null;
 }
 // 每天排程更新的行情檔（data/market.json）比較新時，最新收盤用它：個股用 MARKET.prices、大盤用 MARKET.index.TAIEX
 function cmpLast(code) {
@@ -937,7 +940,7 @@ function cmpCalc(code) {
 function heroMkt() {
   const T = (S.settings.track || []).filter(Boolean);
   cmpLoad('TAIEX'); T.forEach(c => cmpLoad(c));
-  const ix = CMP.TAIEX, last = cmpLast('TAIEX'), mi = MARKET && MARKET.index && MARKET.index.TAIEX;
+  const ix = CMP.TAIEX, mi = MARKET && MARKET.index && MARKET.index.TAIEX, last = cmpLast('TAIEX') || (mi && mi.close > 0 ? [mi.date, mi.close] : null);
   const cc = v => v > 0 ? 'upc' : v < 0 ? 'downc' : '';
   const pc = v => `<span class="num ${cc(v)}">${v > 0 ? '+' : ''}${grp(v * 100, 2)}%</span>`;
   const dv = (v, d, u) => `<span class="num ${cc(v)}">${v > 0 ? '+' : ''}${grp(v, d)}${u}</span>`;
@@ -947,7 +950,7 @@ function heroMkt() {
   const card = k => {
     const c = cmpCalc(k), st = CMP[k];
     const title = `<div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><span><b class="num" style="color:#fff;font-size:16px">${esc(k)}</b> <span style="color:#fff">${esc(stockName(k))}</span></span><span style="font-size:12px;color:var(--hero-muted);white-space:nowrap">${c ? dt(c.listed) + ' 掛牌' : ''}</span></div>`;
-    if (!c) return `<div style="display:flex;flex-direction:column;gap:6px">${title}<div class="hrow"><span>${!st || st.st === 'load' || !ix || ix.st === 'load' ? '資料載入中…' : st.st === 'err' ? '暫時抓不到資料，稍後再打開' : '交易日太少，還不能比較'}</span></div></div>`;
+    if (!c) return `<div style="display:flex;flex-direction:column;gap:6px">${title}<div class="hrow"><span>${!st || st.st === 'load' || !CMP.TAIEX || CMP.TAIEX.st === 'load' ? '資料載入中…' : st.st === 'err' || CMP.TAIEX.st === 'err' || (IX_RELOAD && !IX_FULL) ? '暫時抓不到資料，稍後再打開' : '交易日太少，還不能比較'}</span></div></div>`;
     const win = c.gap >= 0;
     return `<div style="display:flex;flex-direction:column;gap:7px">${title}
       <div class="hrow"><span>${c.nav ? '掛牌淨值' : '股價'} <span class="num">${grp(c.p0, 2)} → ${grp(c.p1, 2)}</span></span><span>${dv(c.p1 - c.p0, 2, ' 元')}　${pc(c.sr)}</span></div>
