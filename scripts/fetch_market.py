@@ -466,23 +466,107 @@ def jp_watch():
     env = os.environ.get('JP_CODES')
     if env:
         return sorted({c.strip().upper() for c in env.split(',') if JP_RE.match(c.strip().upper())})
+    return sorted(c for c in watch_field('codes') if JP_RE.match(c))
+
+
+_WATCH_DOCS = None
+
+
+def watch_docs():
+    # 彙整每位使用者 jpwatch/{uid}：codes＝持有的日股代號、track＝大盤比較的追蹤代號（只有代號，沒有股數金額）
+    global _WATCH_DOCS
+    if _WATCH_DOCS is not None:
+        return _WATCH_DOCS
     with open(os.path.join(ROOT, 'firebase-config.js'), encoding='utf-8') as f:
         cfg = f.read()
     pid = re.search(r'projectId:\s*"([^"]+)"', cfg).group(1)
     key = re.search(r'apiKey:\s*"([^"]+)"', cfg).group(1)
-    codes, token = set(), ''
-    for _ in range(50):  # 彙整每位使用者 jpwatch/{uid} 的日股代號（只有代號）
+    docs, token = [], ''
+    for _ in range(50):
         url = f'https://firestore.googleapis.com/v1/projects/{pid}/databases/(default)/documents/jpwatch?pageSize=300&key={key}'
         d = get_json(url + (f'&pageToken={token}' if token else ''), tries=2)
-        for doc in d.get('documents') or []:
-            for v in (((doc.get('fields') or {}).get('codes') or {}).get('arrayValue') or {}).get('values') or []:
-                c = v.get('stringValue', '').upper()
-                if JP_RE.match(c):
-                    codes.add(c)
+        docs += [doc.get('fields') or {} for doc in d.get('documents') or []]
         token = d.get('nextPageToken')
         if not token:
             break
-    return sorted(codes)
+    _WATCH_DOCS = docs
+    return docs
+
+
+def watch_field(name):
+    out = set()
+    for fields in watch_docs():
+        for v in ((fields.get(name) or {}).get('arrayValue') or {}).get('values') or []:
+            c = v.get('stringValue', '').strip().upper()
+            if c:
+                out.add(c)
+    return out
+
+
+# ---------------- 大盤比較：追蹤股票的掛牌資料（每檔只查一次，存在 data/listing.json） ----------------
+LISTING_OUT = os.path.join(ROOT, 'data', 'listing.json')
+TRACK_RE = re.compile(r'^[0-9][0-9A-Z]{3,5}$')
+
+
+def finmind(code):
+    url = f'https://api.finmindtrade.com/api/v4/data?dataset=TaiwanStockPrice&data_id={code}&start_date=1990-01-01'
+    j = get_json(url, tries=2)
+    if j.get('status') != 200:
+        raise RuntimeError(j.get('msg') or 'FinMind')
+    return [r for r in j.get('data') or [] if (r.get('close') or 0) > 0]
+
+
+def update_listing():
+    try:
+        with open(LISTING_OUT, encoding='utf-8') as f:
+            old = json.load(f)
+    except Exception:  # noqa: BLE001
+        old = {}
+    codes = dict(old.get('codes') or {})
+    try:
+        track = sorted(c for c in watch_field('track') if TRACK_RE.match(c))
+    except Exception as e:  # noqa: BLE001
+        say(f'讀取大盤比較追蹤清單失敗：{e}')
+        return
+    need = [c for c in track if c not in codes][:30]
+    say(f'大盤比較追蹤 {len(track)} 檔，需要補掛牌資料 {len(need)} 檔')
+    if not need:
+        return
+    try:
+        ix = finmind('TAIEX')
+    except Exception as e:  # noqa: BLE001
+        say(f'加權指數歷史資料抓取失敗：{e}')
+        return
+    ix_first = ix[0]['date']
+
+    def ix_at(d):
+        v = None
+        for r in ix:
+            if r['date'] > d:
+                break
+            v = r['close']
+        return v
+    for c in need:
+        try:
+            rows = finmind(c)
+            if not rows:
+                say(f'  {c}：查無資料')
+                continue
+            first = rows[0]
+            a = next((r for r in rows if r['date'] >= ix_first), None)
+            if not a:
+                continue
+            codes[c] = {'listed': first['date'], 'close': first['close'], 'ref': round(first['close'] - (first.get('spread') or 0), 2),
+                        'a': [a['date'], a['close']], 'ix': ix_at(a['date'])}
+            say(f"  {c}：{first['date']} 掛牌，收 {first['close']}，比較起點 {a['date']} 指數 {codes[c]['ix']}")
+            time.sleep(1)
+        except Exception as e:  # noqa: BLE001
+            say(f'  {c}：抓取失敗 {e}')
+    data = {'updated': NOW.strftime('%Y-%m-%d %H:%M'), 'source': 'FinMind（每檔只查一次）', 'codes': dict(sorted(codes.items()))}
+    if data['codes'] != (old.get('codes') or {}):
+        with open(LISTING_OUT, 'w', encoding='utf-8') as f:
+            json.dump(data, f, ensure_ascii=False, separators=(',', ':'))
+        say(f'已寫入掛牌資料：共 {len(codes)} 檔')
 
 
 def jp_name(code):
@@ -549,6 +633,10 @@ def fetch_jp(old_prices):
 
 
 def main():
+    try:
+        update_listing()
+    except Exception as e:  # noqa: BLE001
+        say(f'大盤比較掛牌資料失敗：{e}')
     try:
         with open(OUT, encoding='utf-8') as f:
             old = json.load(f)

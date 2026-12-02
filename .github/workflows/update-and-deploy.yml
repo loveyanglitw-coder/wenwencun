@@ -52,6 +52,7 @@ jobs:
           git config user.name "market-bot"
           git config user.email "market-bot@users.noreply.github.com"
           git add data/market.json
+          [ -f data/listing.json ] && git add data/listing.json
           if git diff --cached --quiet; then
             echo "資料沒有變動"; echo "changed=false" >> "$GITHUB_OUTPUT"
           else

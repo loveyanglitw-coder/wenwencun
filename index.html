@@ -628,6 +628,8 @@ async function loadFeed() {
     const r = await fetch('./data/market.json', { cache: 'no-store' });
     if (r.ok) setMarket(await r.json());
   } catch (e) {}
+  try { const r = await fetch('./data/listing.json', { cache: 'no-store' }); LISTING = r.ok ? await r.json() : { codes: {} }; } catch (e) { LISTING = { codes: {} }; }
+  if (V.heroView === 'mkt') render();
 }
 // 把「目前持有」的股票代號告訴每日排程（只有代號，不含股數或金額）：持有就加入，全部賣出就移除
 let wlSent = null;
@@ -641,16 +643,16 @@ function syncWatch() {
   wlSent = key;
   store.wl.set({ codes, at: Date.now() }).catch(() => { wlSent = null; });
 }
-// 把持有中的日股代號（只有代號，不含股數金額）寫到 jpwatch/{自己的 uid}，每日排程彙整所有人的清單抓日股股價
+// 把持有中的日股代號、大盤比較的追蹤代號（只有代號，不含股數金額）寫到 jpwatch/{自己的 uid}，每日排程彙整所有人的清單
 let jpSent = null;
 function syncJpWatch() {
   if (!JP_ON || !store || store.kind !== 'fb' || mode === 'demo') return;
   const set = new Set();
   for (const a of S.accounts) for (const h of compute(a).holds) if (isJP(h.code)) set.add(h.code);
-  const codes = [...set].sort(), key = codes.join(',');
+  const codes = [...set].sort(), track = [...new Set(S.settings.track || [])].sort(), key = codes.join(',') + '|' + track.join(',');
   if (key === jpSent) return;
   jpSent = key;
-  store.ref.firestore.collection('jpwatch').doc(store.ref.id).set({ codes, at: Date.now() }).catch(() => { jpSent = null; });
+  store.ref.firestore.collection('jpwatch').doc(store.ref.id).set({ codes, track, at: Date.now() }).catch(() => { jpSent = null; }); // track＝大盤比較追蹤代號，排程用來查掛牌資料
 }
 function applyMarket() {
   if (!MARKET) return;
@@ -890,67 +892,32 @@ function stockView(m) {
 }
 // 總覽黑欄「外幣」：各幣別持有、匯率、台幣現值與匯差損益
 /* ---------- 大盤比較：追蹤股票自掛牌日起的漲幅 vs 同期加權指數 ---------- */
-const CMP = {}; // 只存需要的幾個點：個股 { first:掛牌日[日期,收盤], a:可和大盤比的第一天, last:最新[日期,收盤] }；大盤 { vals:{日期:收盤}, last }
+// 大盤比較：掛牌資料由每日排程查一次存在 data/listing.json；最新收盤用行情檔 market.json。手機不連外部資料來源
+let LISTING = null; // { codes: { 代號: { listed:掛牌日, close:掛牌日收盤, ref:掛牌參考價, a:[比較起點日期, 收盤], ix:起點當天加權指數 } } }
 const CMP_NAV = { '00403A': 10.24, '00400A': 10.89 }; // 這幾檔的起點用投信公布的掛牌淨值，不用掛牌日收盤價
-const CMP_V = 'wwc-cmp5-', IX_FROM = '1999-01-05'; // FinMind 加權指數從 1999/01/05 起
-let IX_FULL = null, IX_RELOAD = false; // 這次打開抓到的整串加權指數（只放記憶體，不存手機）；快取缺日期時只重抓一次
-try { Object.keys(localStorage).filter(k => k.startsWith('wwc-cmp') && !k.startsWith(CMP_V)).forEach(k => localStorage.removeItem(k)); } catch (x) {} // 清掉舊格式的快取
-const FM = (ds, id, sd) => fetch(`https://api.finmindtrade.com/api/v4/data?dataset=${ds}&data_id=${encodeURIComponent(id)}&start_date=${sd}`).then(r => r.json()).then(j => { if (j.status !== 200) throw new Error(j.msg || 'FinMind'); return j.data || []; });
-const cmpSave = code => { try { localStorage.setItem(CMP_V + code, JSON.stringify(CMP[code])); } catch (x) {} };
-function cmpLoad(code, force) {
-  const cur = CMP[code];
-  if (!force && cur && (cur.st !== 'err' || Date.now() - cur.at < 600000)) return; // 抓失敗的 10 分鐘內不重試，避免一直重抓
-  const day = todayISO();
-  if (!force) try { const c = JSON.parse(localStorage.getItem(CMP_V + code) || 'null'); if (c && c.day === day) { CMP[code] = c; return; } } catch (x) {}
-  const prev = cur && cur.st === 'ok' ? cur : null; // 重抓失敗時保留原本的快取
-  CMP[code] = { st: 'load' };
-  FM('TaiwanStockPrice', code, '1990-01-01').then(d => d.filter(r => r.close > 0).map(r => [r.date, r.close])).then(rows => {
-    if (!rows.length) { CMP[code] = prev || { st: 'err', at: Date.now() }; return; }
-    if (code === 'TAIEX') { IX_FULL = rows; CMP.TAIEX = { st: 'ok', vals: {}, last: rows[rows.length - 1], day }; }
-    else CMP[code] = { st: 'ok', first: rows[0], a: rows.find(r => r[0] >= IX_FROM) || null, last: rows[rows.length - 1], day };
-    cmpSave(code);
-  }).catch(() => { CMP[code] = prev || { st: 'err', at: Date.now() }; }).then(() => { if (V.heroView === 'mkt') render(); });
-}
-// 大盤某一天的收盤：先看快取；快取沒有就從這次抓到的整串補進快取；都沒有就重新抓一次
-function ixAt(d) {
-  const ix = CMP.TAIEX; if (!ix || ix.st !== 'ok') return null;
-  if (ix.vals[d] > 0) return ix.vals[d];
-  if (IX_FULL) { let v = null; for (const r of IX_FULL) { if (r[0] > d) break; v = r[1]; } if (v) { ix.vals[d] = v; cmpSave('TAIEX'); } return v; }
-  if (!IX_RELOAD) { IX_RELOAD = true; cmpLoad('TAIEX', true); }
-  return null;
-}
-// 每天排程更新的行情檔（data/market.json）比較新時，最新收盤用它：個股用 MARKET.prices、大盤用 MARKET.index.TAIEX
-function cmpLast(code) {
-  const s = CMP[code]; if (!s || s.st !== 'ok') return null;
-  const q = code === 'TAIEX' ? MARKET && MARKET.index && MARKET.index.TAIEX : MARKET && MARKET.prices && MARKET.prices[code];
-  const d = q && (q.date || MARKET.date), v = q && (code === 'TAIEX' ? q.close : q.price);
-  return d && v > 0 && d > s.last[0] ? [d, v] : s.last;
-}
+try { Object.keys(localStorage).filter(k => k.startsWith('wwc-cmp')).forEach(k => localStorage.removeItem(k)); } catch (x) {} // 清掉以前存在手機的快取
 function cmpCalc(code) {
-  const s = CMP[code]; if (!s || s.st !== 'ok' || !s.a) return null;
-  const a = s.a, z = cmpLast(code), zi = cmpLast('TAIEX');
-  const i0 = ixAt(a[0]); if (!i0 || !zi || z[0] <= a[0]) return null;
-  const i1 = zi[0] === z[0] ? zi[1] : ixAt(z[0]) || zi[1];
-  const nav = CMP_NAV[code] > 0 && a[0] === s.first[0];
-  const p0 = nav ? CMP_NAV[code] : a[1], p1 = z[1];
+  const L = LISTING && LISTING.codes && LISTING.codes[code], q = MARKET && MARKET.prices && MARKET.prices[code], mi = MARKET && MARKET.index && MARKET.index.TAIEX;
+  if (!L || !L.a || !(L.ix > 0) || !q || !(q.price > 0) || !mi || !(mi.close > 0)) return null;
+  const nav = CMP_NAV[code] > 0 && L.a[0] === L.listed;
+  const p0 = nav ? CMP_NAV[code] : L.a[1], p1 = q.price, i0 = L.ix, i1 = mi.close;
   const sr = p1 / p0 - 1, ir = i1 / i0 - 1;
-  return { nav, listed: s.first[0], from: a[0], to: z[0], late: a[0] !== s.first[0], p0, p1, i0, i1, sr, ir, gap: sr - ir,
+  return { nav, listed: L.listed, from: L.a[0], to: q.date || MARKET.date, late: L.a[0] !== L.listed, p0, p1, i0, i1, sr, ir, gap: sr - ir,
     pEq: p0 * (1 + ir), iEq: i0 * (1 + sr) }; // 跟大盤同漲的股價、照股價漲幅換算的指數
 }
 function heroMkt() {
   const T = (S.settings.track || []).filter(Boolean);
-  cmpLoad('TAIEX'); T.forEach(c => cmpLoad(c));
-  const ix = CMP.TAIEX, mi = MARKET && MARKET.index && MARKET.index.TAIEX, last = cmpLast('TAIEX') || (mi && mi.close > 0 ? [mi.date, mi.close] : null);
+  const mi = MARKET && MARKET.index && MARKET.index.TAIEX, last = mi && mi.close > 0 ? [mi.date, mi.close] : null;
   const cc = v => v > 0 ? 'upc' : v < 0 ? 'downc' : '';
   const pc = v => `<span class="num ${cc(v)}">${v > 0 ? '+' : ''}${grp(v * 100, 2)}%</span>`;
   const dv = (v, d, u) => `<span class="num ${cc(v)}">${v > 0 ? '+' : ''}${grp(v, d)}${u}</span>`;
   const dt = d => d.replace(/-/g, '/');
-  const head = last ? `<div><div class="lbl">加權指數・${dt(last[0])}${mi && mi.date === last[0] && mi.chg ? `・今日 ${dv(mi.chg, 2, ' 點')}（${pc(mi.chg / (last[1] - mi.chg))}）` : ''}</div><div class="big">${grp(last[1], 2)}</div></div>` : `<div><div class="lbl">加權指數</div><div class="big" style="font-size:22px">${ix && ix.st === 'err' ? '暫時抓不到資料' : '資料載入中…'}</div></div>`;
+  const head = last ? `<div><div class="lbl">加權指數・${dt(last[0])}${mi && mi.date === last[0] && mi.chg ? `・今日 ${dv(mi.chg, 2, ' 點')}（${pc(mi.chg / (last[1] - mi.chg))}）` : ''}</div><div class="big">${grp(last[1], 2)}</div></div>` : `<div><div class="lbl">加權指數</div><div class="big" style="font-size:22px">${MARKET ? '下一次自動更新後就會出現' : '資料載入中…'}</div></div>`;
   if (!T.length) return `${head}<div class="lbl" style="font-size:12px">到「帳戶與設定」→「設定」→「大盤比較・追蹤股票」加入代號，就能看它從掛牌到現在的漲幅跟大盤差多少。</div>`;
   const card = k => {
-    const c = cmpCalc(k), st = CMP[k];
+    const c = cmpCalc(k), L = LISTING && LISTING.codes && LISTING.codes[k];
     const title = `<div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><span><b class="num" style="color:#fff;font-size:16px">${esc(k)}</b> <span style="color:#fff">${esc(stockName(k))}</span></span><span style="font-size:12px;color:var(--hero-muted);white-space:nowrap">${c ? dt(c.listed) + ' 掛牌' : ''}</span></div>`;
-    if (!c) return `<div style="display:flex;flex-direction:column;gap:6px">${title}<div class="hrow"><span>${!st || st.st === 'load' || !CMP.TAIEX || CMP.TAIEX.st === 'load' ? '資料載入中…' : st.st === 'err' || CMP.TAIEX.st === 'err' || (IX_RELOAD && !IX_FULL) ? '暫時抓不到資料，稍後再打開' : '交易日太少，還不能比較'}</span></div></div>`;
+    if (!c) return `<div style="display:flex;flex-direction:column;gap:6px">${title}<div class="hrow"><span>${!LISTING || !MARKET ? '資料載入中…' : !L ? '剛加入追蹤，下一次自動更新（平日 14:40～21:10）後就會出現' : !(MARKET.prices && MARKET.prices[k]) ? '找不到這檔的最新收盤價' : '資料不足，還不能比較'}</span></div></div>`;
     const win = c.gap >= 0;
     return `<div style="display:flex;flex-direction:column;gap:7px">${title}
       <div class="hrow"><span>${c.nav ? '掛牌淨值' : '股價'} <span class="num">${grp(c.p0, 2)} → ${grp(c.p1, 2)}</span></span><span>${dv(c.p1 - c.p0, 2, ' 元')}　${pc(c.sr)}</span></div>
@@ -961,7 +928,7 @@ function heroMkt() {
       ${c.late ? `<div class="lbl" style="font-size:11px">大盤資料從 ${dt(c.from)} 起，從這天開始比</div>` : ''}</div>`;
   };
   return `${head}${T.map(card).join('<div style="height:1px;background:rgba(255,255,255,.1)"></div>')}
-    <div class="lbl" style="font-size:11px;line-height:1.5">以掛牌日收盤價（${Object.keys(CMP_NAV).join('、')} 用掛牌淨值）、當天加權指數收盤為起點，比到最新交易日收盤${last ? '（' + dt(last[0]) + '）' : ''}；股價不含配息。每個交易日跟著股價排程（14:40、16:10、18:10、21:10）更新最新收盤；歷史資料來源 FinMind。</div>`;
+    <div class="lbl" style="font-size:11px;line-height:1.5">以掛牌日收盤價（${Object.keys(CMP_NAV).join('、')} 用掛牌淨值）、當天加權指數收盤為起點，比到最新交易日收盤${last ? '（' + dt(last[0]) + '）' : ''}；股價不含配息。最新收盤與加權指數來自證交所、櫃買中心，平日 14:40～21:10 自動更新；掛牌資料由自動更新時查一次。</div>`;
 }
 function heroFx(a, m) {
   const F = m.holds.filter(h => isFX(h.code));
@@ -1457,7 +1424,7 @@ const MANUAL = [
     ['股票', '只算股票：總價值（市值）、總成本、未實現／已實現損益、本月與下月可領股息。外幣不算在這裡。'],
     ['帳戶資金', '帳戶現值＝帳戶餘額＋股票與外幣市值。投資總額＝存入－出金（＋用定期定額或其他來源還的借款、外幣存入）。帳戶餘額＝存入－出金－買進花費＋賣出淨收入＋現金股利－利息＋借入－從帳戶扣的還款。'],
     ['外幣', '每個幣別的持有金額、今日匯率、台幣市值和匯差損益。'],
-    ['大盤', '在「設定」→「大盤比較・追蹤股票」輸入代號或名稱（會跳出建議，點一下就加入）後，這裡會列出每檔股票從掛牌日到最新交易日的漲幅、同期加權指數的漲幅與點數、兩者差幾個百分點，以及「跟大盤同漲應為多少元」「照股價漲幅換算大盤應為幾點」。以掛牌日收盤為起點（00403A、00400A 用掛牌淨值），股價不含配息。'],
+    ['大盤', '在「設定」→「大盤比較・追蹤股票」輸入代號或名稱（會跳出建議，點一下就加入）後，這裡會列出每檔股票從掛牌日到最新交易日的漲幅、同期加權指數的漲幅與點數、兩者差幾個百分點，以及「跟大盤同漲應為多少元」「照股價漲幅換算大盤應為幾點」。以掛牌日收盤為起點（00403A、00400A 用掛牌淨值），股價不含配息。剛加入的股票，要等下一次自動更新（平日 14:40～21:10）查好掛牌資料後才會出現。'],
     ['借款', '未還清的借款餘額、累積利息、扣除借款後淨值。每一筆借入是一張卡片，可左右滑。'],
     ['上方的台幣／日幣／美元', '把整個 App 的金額改用該幣別顯示，只是換算顯示，不會改到資料。']
   ]],
