@@ -891,7 +891,7 @@ function stockView(m) {
 // 總覽黑欄「外幣」：各幣別持有、匯率、台幣現值與匯差損益
 /* ---------- 大盤比較：追蹤股票自掛牌日起的漲幅 vs 同期加權指數 ---------- */
 const CMP = {}; // code -> { st:'load'|'ok'|'err', rows:[[date, close]], ref:掛牌日參考價（ETF＝掛牌淨值）, day }
-const CMP_NAV = ['00403A', '00400A']; // 這幾檔的起點用掛牌淨值，不用掛牌日收盤價
+const CMP_NAV = { '00403A': 10.24, '00400A': 10.89 }; // 這幾檔的起點用投信公布的掛牌淨值，不用掛牌日收盤價
 const FM = (ds, id, sd) => fetch(`https://api.finmindtrade.com/api/v4/data?dataset=${ds}&data_id=${encodeURIComponent(id)}&start_date=${sd}`).then(r => r.json()).then(j => { if (j.status !== 200) throw new Error(j.msg || 'FinMind'); return j.data || []; });
 function cmpLoad(code) {
   if (CMP[code] && CMP[code].st !== 'err') return;
@@ -918,8 +918,8 @@ function cmpCalc(code) {
   const im = new Map(ir0), pts = sr0.filter(r => im.has(r[0]));
   if (pts.length < 2) return null;
   const a = pts[0], z = pts[pts.length - 1];
-  const nav = CMP_NAV.includes(code) && !(a[0] !== s.rows[0][0]) && s.ref > 0;
-  const p0 = nav ? s.ref : a[1], p1 = z[1], i0 = im.get(a[0]), i1 = im.get(z[0]);
+  const nav = CMP_NAV[code] > 0 && a[0] === s.rows[0][0];
+  const p0 = nav ? CMP_NAV[code] : a[1], p1 = z[1], i0 = im.get(a[0]), i1 = im.get(z[0]);
   const sr = p1 / p0 - 1, ir = i1 / i0 - 1;
   return { nav, listed: s.rows[0][0], from: a[0], to: z[0], late: a[0] !== s.rows[0][0], p0, p1, i0, i1, sr, ir, gap: sr - ir,
     pEq: p0 * (1 + ir), iEq: i0 * (1 + sr) }; // 跟大盤同漲的股價、照股價漲幅換算的指數
@@ -948,7 +948,7 @@ function heroMkt() {
       ${c.late ? `<div class="lbl" style="font-size:11px">大盤資料從 ${dt(c.from)} 起，從這天開始比</div>` : ''}</div>`;
   };
   return `${head}${T.map(card).join('<div style="height:1px;background:rgba(255,255,255,.1)"></div>')}
-    <div class="lbl" style="font-size:11px;line-height:1.5">以掛牌日收盤價（${CMP_NAV.join('、')} 用掛牌淨值）、當天加權指數收盤為起點，比到最新交易日收盤${last ? '（' + dt(last[0]) + '）' : ''}；股價不含配息。每個交易日跟著股價排程（14:40、16:10、18:10、21:10）更新最新收盤；歷史資料來源 FinMind。</div>`;
+    <div class="lbl" style="font-size:11px;line-height:1.5">以掛牌日收盤價（${Object.keys(CMP_NAV).join('、')} 用掛牌淨值）、當天加權指數收盤為起點，比到最新交易日收盤${last ? '（' + dt(last[0]) + '）' : ''}；股價不含配息。每個交易日跟著股價排程（14:40、16:10、18:10、21:10）更新最新收盤；歷史資料來源 FinMind。</div>`;
 }
 function heroFx(a, m) {
   const F = m.holds.filter(h => isFX(h.code));
