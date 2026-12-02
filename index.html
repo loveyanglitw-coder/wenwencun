@@ -936,7 +936,7 @@ function cmpCalc(code) {
 }
 function heroMkt() {
   const T = (S.settings.track || []).filter(Boolean);
-  cmpLoad('TAIEX'); T.forEach(cmpLoad);
+  cmpLoad('TAIEX'); T.forEach(c => cmpLoad(c));
   const ix = CMP.TAIEX, last = cmpLast('TAIEX'), mi = MARKET && MARKET.index && MARKET.index.TAIEX;
   const cc = v => v > 0 ? 'upc' : v < 0 ? 'downc' : '';
   const pc = v => `<span class="num ${cc(v)}">${v > 0 ? '+' : ''}${grp(v * 100, 2)}%</span>`;
