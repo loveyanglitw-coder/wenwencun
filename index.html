@@ -903,10 +903,19 @@ function cmpLoad(code) {
     .catch(() => { CMP[code] = { st: 'err' }; })
     .then(() => { if (V.heroView === 'mkt') render(); });
 }
+// 每天排程更新的行情檔（data/market.json）比 FinMind 新時，補上最新收盤：個股用 MARKET.prices、大盤用 MARKET.index.TAIEX
+function cmpRows(code) {
+  const s = CMP[code]; if (!s || s.st !== 'ok') return null;
+  const rows = s.rows.slice(), last = rows[rows.length - 1];
+  const q = code === 'TAIEX' ? MARKET && MARKET.index && MARKET.index.TAIEX : MARKET && MARKET.prices && MARKET.prices[code];
+  const d = q && (q.date || MARKET.date), v = q && (code === 'TAIEX' ? q.close : q.price);
+  if (d && v > 0 && (!last || d > last[0])) rows.push([d, v]);
+  return rows;
+}
 function cmpCalc(code) {
-  const s = CMP[code], ix = CMP.TAIEX;
-  if (!s || s.st !== 'ok' || !ix || ix.st !== 'ok') return null;
-  const im = new Map(ix.rows), pts = s.rows.filter(r => im.has(r[0]));
+  const s = CMP[code], sr0 = cmpRows(code), ir0 = cmpRows('TAIEX');
+  if (!sr0 || !ir0) return null;
+  const im = new Map(ir0), pts = sr0.filter(r => im.has(r[0]));
   if (pts.length < 2) return null;
   const a = pts[0], z = pts[pts.length - 1];
   const nav = CMP_NAV.includes(code) && !(a[0] !== s.rows[0][0]) && s.ref > 0;
@@ -918,12 +927,12 @@ function cmpCalc(code) {
 function heroMkt() {
   const T = (S.settings.track || []).filter(Boolean);
   cmpLoad('TAIEX'); T.forEach(cmpLoad);
-  const ix = CMP.TAIEX, last = ix && ix.st === 'ok' ? ix.rows[ix.rows.length - 1] : null;
+  const ix = CMP.TAIEX, ixr = cmpRows('TAIEX'), last = ixr ? ixr[ixr.length - 1] : null, mi = MARKET && MARKET.index && MARKET.index.TAIEX;
   const cc = v => v > 0 ? 'upc' : v < 0 ? 'downc' : '';
   const pc = v => `<span class="num ${cc(v)}">${v > 0 ? '+' : ''}${grp(v * 100, 2)}%</span>`;
   const dv = (v, d, u) => `<span class="num ${cc(v)}">${v > 0 ? '+' : ''}${grp(v, d)}${u}</span>`;
   const dt = d => d.replace(/-/g, '/');
-  const head = last ? `<div><div class="lbl">加權指數・${dt(last[0])}</div><div class="big">${grp(last[1], 2)}</div></div>` : `<div><div class="lbl">加權指數</div><div class="big" style="font-size:22px">${ix && ix.st === 'err' ? '暫時抓不到資料' : '資料載入中…'}</div></div>`;
+  const head = last ? `<div><div class="lbl">加權指數・${dt(last[0])}${mi && mi.date === last[0] && mi.chg ? `・今日 ${dv(mi.chg, 2, ' 點')}（${pc(mi.chg / (last[1] - mi.chg))}）` : ''}</div><div class="big">${grp(last[1], 2)}</div></div>` : `<div><div class="lbl">加權指數</div><div class="big" style="font-size:22px">${ix && ix.st === 'err' ? '暫時抓不到資料' : '資料載入中…'}</div></div>`;
   if (!T.length) return `${head}<div class="lbl" style="font-size:12px">到「帳戶與設定」→「設定」→「大盤比較・追蹤股票」加入代號，就能看它從掛牌到現在的漲幅跟大盤差多少。</div>`;
   const card = k => {
     const c = cmpCalc(k), st = CMP[k];
@@ -939,7 +948,7 @@ function heroMkt() {
       ${c.late ? `<div class="lbl" style="font-size:11px">大盤資料從 ${dt(c.from)} 起，從這天開始比</div>` : ''}</div>`;
   };
   return `${head}${T.map(card).join('<div style="height:1px;background:rgba(255,255,255,.1)"></div>')}
-    <div class="lbl" style="font-size:11px;line-height:1.5">以掛牌日收盤價（${CMP_NAV.join('、')} 用掛牌淨值）、當天加權指數收盤為起點，比到最新交易日收盤${last ? '（' + dt(last[0]) + '）' : ''}；股價不含配息。資料來源 FinMind。</div>`;
+    <div class="lbl" style="font-size:11px;line-height:1.5">以掛牌日收盤價（${CMP_NAV.join('、')} 用掛牌淨值）、當天加權指數收盤為起點，比到最新交易日收盤${last ? '（' + dt(last[0]) + '）' : ''}；股價不含配息。每個交易日跟著股價排程（14:40、16:10、18:10、21:10）更新最新收盤；歷史資料來源 FinMind。</div>`;
 }
 function heroFx(a, m) {
   const F = m.holds.filter(h => isFX(h.code));

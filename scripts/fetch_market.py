@@ -93,6 +93,30 @@ def clean_name(n):
 
 # ---------------- 收盤價 ----------------
 
+IDX = {}  # 加權指數收盤（App 總覽「大盤」分頁用）
+
+
+def grab_taiex(tables, day):
+    # MI_INDEX 的「價格指數」表：指數／收盤指數／漲跌(+/-)／漲跌點數
+    for t in tables:
+        f = t.get('fields') or []
+        if '指數' not in f or '收盤指數' not in f:
+            continue
+        iname, iclose = f.index('指數'), f.index('收盤指數')
+        isg = f.index('漲跌(+/-)') if '漲跌(+/-)' in f else None
+        ipt = f.index('漲跌點數') if '漲跌點數' in f else None
+        for r in t.get('data') or []:
+            if '發行量加權股價指數' in str(r[iname]) and '報酬' not in str(r[iname]):
+                close = num(r[iclose])
+                if close is None:
+                    continue
+                chg = num(r[ipt]) if ipt is not None else 0.0
+                if isg is not None and '-' in re.sub(r'<[^>]*>', '', str(r[isg])):
+                    chg = -abs(chg or 0.0)
+                IDX['TAIEX'] = {'close': close, 'chg': round(chg or 0.0, 2), 'date': day.isoformat()}
+                return
+
+
 def twse_mi_index(day):
     url = f'https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date={day:%Y%m%d}&type=ALLBUT0999&response=json'
     j = get_json(url)
@@ -101,6 +125,10 @@ def twse_mi_index(day):
     tables = j.get('tables') or []
     if not tables and j.get('fields9'):
         tables = [{'fields': j['fields9'], 'data': j.get('data9') or []}]
+    try:
+        grab_taiex(tables, day)
+    except Exception as e:  # noqa: BLE001
+        say(f'加權指數解析失敗：{e}')
     out = {}
     for t in tables:
         f = t.get('fields') or []
@@ -557,6 +585,14 @@ def main():
             prices.update(p)
             new_date = max(new_date, d)
     price_changed = new_date != old_date
+    index = dict(old.get('index') or {})
+    if IDX.get('TAIEX') and IDX['TAIEX']['date'] >= (index.get('TAIEX') or {}).get('date', ''):
+        if index.get('TAIEX') != IDX['TAIEX']:
+            price_changed = True
+        index['TAIEX'] = IDX['TAIEX']
+        say(f"加權指數：{IDX['TAIEX']['date']} 收 {IDX['TAIEX']['close']}")
+    else:
+        say('這次沒抓到加權指數，沿用舊的')
     jp = fetch_jp(old.get('prices') or {})
     for c, q in jp.items():
         if (prices.get(c) or {}).get('date', '') <= q['date']:
@@ -599,6 +635,7 @@ def main():
         'source': '臺灣證券交易所、櫃買中心',
         'sources': {'股價': f'上市 {d1 or "無"}、上櫃 {d2 or "無"}，共 {len(prices)} 檔', '除權息': '證交所、櫃買中心預告表；發放日：Yahoo股市、MoneyDJ'},
         'prices': dict(sorted(prices.items())),
+        'index': index,
         'events': dict(sorted(events.items())),
         'fx': fx,
         'fx_prev': fx_prev,
