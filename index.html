@@ -584,7 +584,7 @@ async function initStore() {
         const id = await user.id();
         const ref = db.doc('data/users/' + id + '/state');
         store = { kind: 'db', ref, wl: db.doc('wl/' + id) };
-        // 每日資料：Claude 排程每天 15:00 從 Yahoo股市抓好，存在 market/latest
+        // 每日資料：GitHub 排程平日 14:40～21:10 從證交所、櫃買中心抓好
         db.doc('market/latest').onSnapshot(m => { if (m.exists) setMarket(m.data()); }, () => {});
         store.approvedRef = db.doc('market/approved');
         if (!IS_PUBLIC()) {
@@ -608,7 +608,7 @@ function useLocal() {
   store = { kind: 'local' };
   try { const s = localStorage.getItem('wwc-state'); if (s) { S = normalize(JSON.parse(s)); mode = 'local'; applyMarket(); autoPost(); render(); } } catch (e) {}
 }
-// 每日資料：Claude 排程每個交易日 15:00 從 Yahoo股市抓取收盤價與除權息，寫進 App 資料庫的 market/latest
+// 每日資料：GitHub 排程每個交易日從證交所、櫃買中心抓收盤價與除權息（發放日補自 Yahoo股市），寫成 data/market.json
 let MARKET = null;
 function setMarket(m) {
   if (!m || !m.prices) return;
@@ -1438,7 +1438,7 @@ function pageAccounts(a0, m0) {
         <div style="display:flex;gap:8px"><span class="pick-wrap" style="position:relative;flex:1"><input id="trackAdd" style="width:100%;border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--card)" maxlength="20" placeholder="代號或名稱，例：0056、高股息" autocomplete="off" autocapitalize="characters" spellcheck="false" role="combobox" aria-autocomplete="list" aria-controls="track-sugg" aria-label="追蹤股票代號或名稱"><div id="track-sugg" class="sugg" role="listbox" hidden></div></span><button class="btn small primary" data-a="trackAdd">加入</button></div></div>
       ${sw('nhiOn', S.settings.nhiOn, '扣二代健保補充保費', '單筆股利滿 $20,000 扣 2.11%')}
       ${sw('hide', S.settings.hide, '隱藏金額', '在人多的地方打開 App 時使用')}
-      <div class="row"><div class="main"><span style="font-size:15px">股價與除權息資料</span><span class="st">${MARKET ? '每個交易日 15:00 從 Yahoo股市自動更新・最後更新 ' + esc(MARKET.updated || MARKET.date || '') : '每個交易日 15:00 從 Yahoo股市自動更新（尚未收到第一次資料）'}</span></div>${window.APP_REPO ? `<a class="btn small" href="https://github.com/${esc(window.APP_REPO)}/actions" target="_blank" rel="noopener">立即更新</a>` : ''}</div>
+      <div class="row"><div class="main"><span style="font-size:15px">股價與除權息資料</span><span class="st">${MARKET ? '平日 14:40、16:10、18:10、21:10 自動更新（收盤價：證交所、櫃買中心；發放日：Yahoo股市）・最後更新 ' + esc(MARKET.updated || MARKET.date || '') : '平日 14:40、16:10、18:10、21:10 自動更新（尚未收到第一次資料）'}</span></div>${window.APP_REPO ? `<a class="btn small" href="https://github.com/${esc(window.APP_REPO)}/actions" target="_blank" rel="noopener">立即更新</a>` : ''}</div>
       ${FB.user ? `<div class="row"><div class="main"><span style="font-size:15px">登入帳號</span><span class="st">${esc(FB.user.email || FB.user.displayName || '')}・${EDITION === 'personal' ? '個人版' : '公開版'}</span></div><button class="btn small ${V.armed === 'logout' ? 'danger' : ''}" data-a="logout">${V.armed === 'logout' ? '確定登出' : '登出'}</button></div>` : ''}
       <div class="row"><div class="main"><span style="font-size:15px">資料備份</span><span class="st">${mode === 'saved' ? (store && store.kind === 'fb' ? '已存在雲端，換手機登入同一個帳號就看得到' : '已存在你的 claude.ai 帳號，換手機也看得到') : mode === 'local' ? '只存在這台裝置' : '範例模式不儲存'}</span></div><button class="btn small" data-a="export">匯出</button><button class="btn small" data-a="import">匯入</button></div>
       <div class="row tap" data-a="go" data-v="manual" role="button" tabindex="0"><div class="main"><span style="font-size:15px">使用手冊</span><span class="st">各功能怎麼用、數字怎麼算</span></div><span class="small" style="font-size:18px">›</span></div>
@@ -1478,7 +1478,7 @@ const MANUAL = [
     ['股票股利、借款', '配股紀錄、各筆借款與還款紀錄。']
   ]],
   ['股利自動入帳', [
-    ['自動入帳', '每個交易日 15:00 會自動抓股價與除權息公告。發放日到了，App 會依你當時的庫存自動記入股利。'],
+    ['自動入帳', '每個交易日 14:40～21:10 會自動從證交所、櫃買中心抓收盤價與除權息公告。發放日到了，App 會依你當時的庫存自動記入股利。'],
     ['待確認', '在設定把「股利入帳方式」改成「待確認」，公告後會先列在總覽的「待確認股利」，你確認或補填利息後再入帳。'],
     ['會不會重複？', '如果同一次配息你已經手動記過（日期是除息日或發放日），App 不會再自動記；萬一出現重複，打開 App 時會自動清掉並提示。']
   ]],
