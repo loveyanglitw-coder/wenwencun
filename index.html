@@ -866,19 +866,23 @@ const lotTxt = n => grp(n, Math.abs(n % 1) > 1e-9 ? (Math.abs((n * 10) % 1) > 1e
 function targetCard(a, m) {
   const T = a.targets || [], ed = V.tgtEdit;
   if (!T.length && !ed) return `<button class="card pad rowbtn" data-a="tgtEdit" style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b style="font-weight:500">目標張數</b><span class="small">設定想存的標的與張數，例如 00403A 100 張 ›</span></button>`;
-  const rows = T.map((t, i) => {
+  const pOf = t => { const h = m.holds.find(x => x.code === t.code), have = h ? h.shares / tgtUnit(t.code) : 0; return t.lots ? Math.min(1, have / t.lots) : 0; };
+  const srt = S.settings.tgtSort || ''; // ''＝照設定順序、'desc'＝達成率高→低、'asc'＝低→高
+  const list = T.map((t, i) => [t, i]);
+  if (!ed && srt) list.sort((x, y) => (srt === 'asc' ? pOf(x[0]) - pOf(y[0]) : pOf(y[0]) - pOf(x[0])) || x[1] - y[1]);
+  const rows = list.map(([t, i], k) => {
     const h = m.holds.find(x => x.code === t.code), u = tgtUnit(t.code), w = tgtWord(t.code);
     const have = h ? h.shares / u : 0, p = t.lots ? Math.min(1, have / t.lots) : 0, left = Math.max(0, t.lots - have);
     const st = S.stocks[t.code] || {}, px = st.price != null ? st.price * (isJP(t.code) ? jpyRate() : 1) : null;
     if (ed) return `<div class="tgt-row"><div class="tgt-name"><b class="num">${esc(t.code)}</b> ${esc(stockName(t.code))}${jpTag(t.code)}</div><div style="display:flex;align-items:center;gap:6px"><span class="small">目標</span><input class="num tgt-inp" type="number" inputmode="decimal" min="0" step="any" value="${t.lots}" data-f="tgtLots" data-i="${i}" aria-label="${esc(t.code)} 目標張數"><span class="small">${w}</span><button class="btn small ghost" data-a="tgtDel" data-v="${i}">移除</button></div></div>`;
-    return `<div class="tgt-slide" role="group" aria-label="${i + 1} / ${T.length}"><div class="tgt-name"><b class="num">${esc(t.code)}</b> ${esc(stockName(t.code))}${jpTag(t.code)}</div>
+    return `<div class="tgt-slide" role="group" aria-label="${k + 1} / ${T.length}"><div class="tgt-name"><b class="num">${esc(t.code)}</b> ${esc(stockName(t.code))}${jpTag(t.code)}</div>
       <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><span class="num"><b style="font-size:28px">${lotTxt(have)}</b><span class="small"> / ${lotTxt(t.lots)} ${w}</span></span><b class="num" style="font-size:18px;color:var(--accent)">${left <= 1e-9 ? '達成' : grp(p * 100, 1) + '%'}</b></div>
       <span class="bar"><span style="width:${(p * 100).toFixed(1)}%"></span></span>
       <span class="small">${left <= 1e-9 ? '已達成目標' : `還差 ${lotTxt(left)} ${w}${px ? `，以現價 ${grp(px, 2)} 約需 ${money(Math.round(left * u * px), { show: true })}` : ''}`}</span></div>`;
   }).join('');
   const add = ed ? `<div class="tgt-row tgt-add"><span class="small">新增標的</span><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><span class="pick-wrap" style="position:relative;flex:1 1 150px;min-width:130px"><input id="tgt-code" class="num tgt-inp" style="width:100%;text-align:left" placeholder="代號或名稱" autocomplete="off" autocapitalize="characters" aria-label="股票代號或名稱"><div id="tgt-sugg" class="sugg" role="listbox" hidden></div></span><input id="tgt-lots" class="num tgt-inp" type="number" inputmode="decimal" min="0" step="any" placeholder="100" aria-label="目標張數"><span class="small">張</span><button class="btn small" data-a="tgtAdd">新增</button></div><span class="small">日股請輸入代號加 .T（例：7203.T），單位為 100 股</span></div>` : '';
   return `<div class="card pad" style="display:flex;flex-direction:column;gap:12px">
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b style="font-weight:500">目標張數</b><button class="btn small ghost" data-a="tgtEdit">${ed ? '完成' : '編輯'}</button></div>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b style="font-weight:500">目標張數</b><span style="display:flex;gap:6px">${!ed && T.length > 1 ? `<button class="btn small ghost" data-a="tgtSort" aria-label="切換目標張數排序">${srt === 'desc' ? '達成率 高→低' : srt === 'asc' ? '達成率 低→高' : '設定順序'} ⇅</button>` : ''}<button class="btn small ghost" data-a="tgtEdit">${ed ? '完成' : '編輯'}</button></span></div>
     ${ed ? rows : `<div class="tgt-track" data-n="${T.length}">${rows}</div>${T.length > 1 ? `<div class="tgt-dots" aria-hidden="true">${T.map((_, i) => `<span class="${i === (V.tgtIdx || 0) % T.length ? 'on' : ''}"></span>`).join('')}</div>` : ''}`}${add}</div>`;
 }
 // 每月股息目標：每個帳戶各自設定；還沒設定過的帳戶沿用舊的共用目標
@@ -1452,7 +1456,8 @@ const MANUAL = [
   ['其他頁面', [
     ['股息', '每月股息圖表與每檔股票的配息紀錄。'],
     ['行事曆', '每個月的除息日與發放日。'],
-    ['財務自由計畫', '在總覽點「財務自由進度」，可試算每月投入多少、幾年後股息能達到目標。']
+    ['財務自由計畫', '在總覽點「財務自由進度」，可試算每月投入多少、幾年後股息能達到目標。'],
+    ['目標張數', '在總覽「目標張數」按「編輯」設定想存的標的與張數，左右滑看每一檔進度。右上角的排序按鈕可以切換「設定順序」「達成率 高→低」「達成率 低→高」，選好會記住。']
   ]],
   ['設定與備份', [
     ['每月股息目標', '每個帳戶各自設定，用來算財務自由進度。'],
@@ -1817,6 +1822,7 @@ document.addEventListener('click', e => {
     case 'trPick': V.sheet.trId = v; delete V.sheet.f.lamt; break;
     case 'loanInt': openSheet('lint'); render(); return;
     case 'heroView': V.heroView = v; try { localStorage.setItem('wwc-hero', v); } catch (x) {} break;
+    case 'tgtSort': { const o = ['', 'desc', 'asc']; S.settings.tgtSort = o[(o.indexOf(S.settings.tgtSort || '') + 1) % 3]; V.tgtIdx = 0; persist(); break; }
     case 'trackDel': S.settings.track = (S.settings.track || []).filter(c => c !== v); persist(); break;
     case 'trackAdd': { const el2 = $('#trackAdd'), raw = (el2 && el2.value || '').trim(), s1 = trackList(raw)[0], code = /^[0-9A-Z]{4,6}$/i.test(raw) ? raw.toUpperCase() : s1 ? s1.code : raw.toUpperCase(); if (!/^[0-9A-Z]{4,6}$/.test(code)) { toast('請輸入正確的股票代號'); return; } const tr = S.settings.track = S.settings.track || []; if (tr.includes(code)) { toast(code + ' 已經在追蹤清單'); return; } if (tr.length >= 10) { toast('最多追蹤 10 檔'); return; } tr.push(code); persist(); toast(code + ' ' + (stockName(code) || '') + ' 已加入'); break; }
     case 'tgtEdit': V.tgtEdit = !V.tgtEdit; break;
