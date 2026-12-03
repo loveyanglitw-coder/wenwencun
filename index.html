@@ -1412,6 +1412,7 @@ function pageAccounts(a0, m0) {
       <div class="row"><div class="main"><span style="font-size:15px">股價與除權息資料</span><span class="st">${MARKET ? '平日 14:40、16:10、18:10、21:10 自動更新（收盤價：證交所、櫃買中心；發放日：Yahoo股市）・最後更新 ' + esc(MARKET.updated || MARKET.date || '') : '平日 14:40、16:10、18:10、21:10 自動更新（尚未收到第一次資料）'}</span></div>${window.APP_REPO ? `<a class="btn small" href="https://github.com/${esc(window.APP_REPO)}/actions" target="_blank" rel="noopener">立即更新</a>` : ''}</div>
       ${FB.user ? `<div class="row"><div class="main"><span style="font-size:15px">登入帳號</span><span class="st">${esc(FB.user.email || FB.user.displayName || '')}・${EDITION === 'personal' ? '個人版' : '公開版'}</span></div><button class="btn small ${V.armed === 'logout' ? 'danger' : ''}" data-a="logout">${V.armed === 'logout' ? '確定登出' : '登出'}</button></div>` : ''}
       <div class="row"><div class="main"><span style="font-size:15px">資料備份</span><span class="st">${mode === 'saved' ? (store && store.kind === 'fb' ? '已存在雲端，換手機登入同一個帳號就看得到' : '已存在你的 claude.ai 帳號，換手機也看得到') : mode === 'local' ? '只存在這台裝置' : '範例模式不儲存'}</span></div><button class="btn small" data-a="export">匯出</button><button class="btn small" data-a="import">匯入</button></div>
+      <div class="row"><div class="main"><span style="font-size:15px">匯出 Excel</span><span class="st">目前帳戶的交易紀錄、庫存損益、股利、實現損益、總覽，方便自己看或做表（不能拿來匯入還原）</span></div><button class="btn small" data-a="xlsx">匯出 Excel</button></div>
       <div class="row tap" data-a="go" data-v="manual" role="button" tabindex="0"><div class="main"><span style="font-size:15px">使用手冊</span><span class="st">各功能怎麼用、數字怎麼算</span></div><span class="small" style="font-size:18px">›</span></div>
     </div>
     ${mode === 'demo' ? `<button class="btn primary" data-a="startFresh">清除範例，開始記我的帳</button>` : ''}`;
@@ -1463,7 +1464,8 @@ const MANUAL = [
     ['每月股息目標', '每個帳戶各自設定，用來算財務自由進度。'],
     ['股利匯費、二代健保', '自動入帳時扣除的匯費；單筆股利滿 $20,000 扣 2.11% 補充保費。'],
     ['隱藏金額', '在人多的地方打開 App 時，把金額改成＊＊＊＊。'],
-    ['資料備份', '登入後資料存在雲端，換手機登入同一帳號就看得到。建議定期按「匯出」留一份備份檔，大量修改或刪除前也先匯出一次。']
+    ['資料備份', '登入後資料存在雲端，換手機登入同一帳號就看得到。建議定期按「匯出」留一份備份檔，大量修改或刪除前也先匯出一次。'],
+    ['匯出 Excel', '「設定」→「匯出 Excel」會把目前帳戶匯出成 Excel 檔，內有總覽、交易紀錄、庫存損益、股利、實現損益 5 個工作表。手機會跳出分享選單，可存到檔案或用 Excel 打開。這個檔案方便自己看或做表，不能拿來匯入還原，備份請用上面的「匯出」。']
   ]],
   ['常見問題', [
     ['帳戶餘額為什麼是負的？', '通常是有買進但沒記到對應的存入，或是用借來的錢買股票。補上「存入」或「借入」，餘額就會正確。'],
@@ -1953,6 +1955,7 @@ document.addEventListener('click', e => {
     case 'planM': V.plan.m = +v; break;
     case 'planRe': V.plan.re = !V.plan.re; break;
     case 'export': doExport(); return;
+    case 'xlsx': exportXlsx(); return;
     case 'import': $('#importFile').click(); return;
     default: return;
   }
@@ -2159,6 +2162,107 @@ $('#importFile').addEventListener('change', e => {
   };
   rd.readAsText(file);
 });
+/* ---------- 匯出 Excel（.xlsx）：目前帳戶，5 個工作表；不用外部套件，直接組出 xlsx（zip＋XML） ---------- */
+function xlsxBlob(sheets) { // sheets: [{ name, cols:[寬度], rows:[[值或 {v, s}]] }]；s：1 標題、2 整數、3 兩位小數、4 百分比、5 四位小數
+  const enc = new TextEncoder(), xe = v => String(v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '');
+  const col = i => { let n = '', k = i + 1; while (k) { n = String.fromCharCode(65 + (k - 1) % 26) + n; k = Math.floor((k - 1) / 26); } return n; };
+  const cell = (c, r, i) => {
+    const o = c && typeof c === 'object' ? c : { v: c }, ref = col(i) + (r + 1), st = o.s ? ` s="${o.s}"` : '';
+    if (o.v == null || o.v === '') return o.s ? `<c r="${ref}"${st}/>` : '';
+    if (typeof o.v === 'number' && isFinite(o.v)) return `<c r="${ref}"${st}><v>${o.v}</v></c>`;
+    return `<c r="${ref}"${st} t="inlineStr"><is><t xml:space="preserve">${xe(o.v)}</t></is></c>`;
+  };
+  const sheetXml = sh => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${sh.cols.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${sh.rows.map((row, r) => `<row r="${r + 1}">${row.map((c, i) => cell(r === 0 && c != null && typeof c !== 'object' ? { v: c, s: 1 } : c, r, i)).join('')}</row>`).join('')}</sheetData></worksheet>`;
+  const files = [
+    ['[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>`],
+    ['_rels/.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+    ['xl/workbook.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${sheets.map((sh, i) => `<sheet name="${xe(sh.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>`],
+    ['xl/_rels/workbook.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}<Relationship Id="rId${sheets.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`],
+    ['xl/styles.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0.0000"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE6F2EE"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="6"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="3" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="4" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="10" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`]
+  ].concat(sheets.map((sh, i) => [`xl/worksheets/sheet${i + 1}.xml`, sheetXml(sh)]));
+  // zip（不壓縮）
+  const crcT = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  const crc = b => { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = crcT[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+  const parts = [], cen = []; let off = 0;
+  const u16 = (v, a, o) => { a[o] = v & 255; a[o + 1] = (v >>> 8) & 255; }, u32 = (v, a, o) => { u16(v & 0xFFFF, a, o); u16((v >>> 16) & 0xFFFF, a, o + 2); };
+  for (const [name, text] of files) {
+    const nb = enc.encode(name), db = enc.encode(text), c = crc(db);
+    const h = new Uint8Array(30 + nb.length); u32(0x04034b50, h, 0); u16(20, h, 4); u16(0x0800, h, 6); u16(0, h, 8); u16(0, h, 10); u16(0x21, h, 12); u32(c, h, 14); u32(db.length, h, 18); u32(db.length, h, 22); u16(nb.length, h, 26); u16(0, h, 28); h.set(nb, 30);
+    const e = new Uint8Array(46 + nb.length); u32(0x02014b50, e, 0); u16(20, e, 4); u16(20, e, 6); u16(0x0800, e, 8); u16(0, e, 10); u16(0, e, 12); u16(0x21, e, 14); u32(c, e, 16); u32(db.length, e, 20); u32(db.length, e, 24); u16(nb.length, e, 28); u32(off, e, 42); e.set(nb, 46);
+    parts.push(h, db); cen.push(e); off += h.length + db.length;
+  }
+  const cs = cen.reduce((s, e) => s + e.length, 0), end = new Uint8Array(22); u32(0x06054b50, end, 0); u16(files.length, end, 8); u16(files.length, end, 10); u32(cs, end, 12); u32(off, end, 16);
+  return new Blob([...parts, ...cen, end], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+}
+const XT = { in: '存入', out: '出金', buy: '買進', sell: '賣出', cash: '現金股利', stock: '配股', fxbuy: '買外幣', fxsell: '賣外幣', fxin: '存外幣', fxint: '外幣利息', lborrow: '借入', lrepay: '還款（本金）', loan: '付利息' };
+const XSRC = { div: '股利', dca: '定期定額', other: '其他' };
+function xlsxSheets(a) {
+  const m = compute(a), I = v => ({ v: Math.round(v || 0), s: 2 }), F = v => (v == null ? '' : { v: +v, s: 3 }), P = v => ({ v: +(v || 0), s: 4 });
+  const nm = c => c ? (FX_CURS[c] ? FX_CURS[c][0] : stockName(c) || '') : '';
+  const LN = {}; (a.loans || []).forEach(L => LN[L.id] = L.name);
+  // 交易紀錄
+  const tx = [['日期', '類型', '代號', '名稱', '股數／外幣數量', '成交價／匯率', '手續費', '證交稅', '金額', '原始股利', '匯費＋健保', '利息', '借款／還款來源', '備註']];
+  for (const t of sortTx(a.txns)) {
+    const code = t.code || t.cur || '', jp = isJP(t.code), qty = t.shares != null ? t.shares : t.qty;
+    let amt = t.amount;
+    if (amt == null && t.type === 'buy') amt = -(t.shares * t.price + (t.fee || 0));
+    else if (amt == null && t.type === 'sell') amt = t.shares * t.price - (t.fee || 0) - (t.tax || 0);
+    else if (amt == null && (t.type === 'fxbuy' || t.type === 'fxin')) amt = -(t.qty * t.rate + (t.fee || 0));
+    else if (amt == null && t.type === 'fxsell') amt = t.qty * t.rate - (t.fee || 0);
+    else if (amt != null && /^(out|loan|lrepay)$/.test(t.type)) amt = -amt;
+    tx.push([t.date, (XT[t.type] || t.type) + (jp ? '（日圓）' : ''), code, nm(code), qty != null ? { v: +qty, s: 2 } : '', t.price != null ? F(t.price) : t.rate != null ? { v: +t.rate, s: 5 } : '',
+      t.fee != null ? I(t.fee) : '', t.tax != null ? I(t.tax) : '', amt != null ? I(amt) : '', t.type === 'cash' ? I(origOf(t)) : '', t.type === 'cash' ? I((t.other || 0) + (t.wtax || 0)) : '', t.interest ? I(t.interest) : '',
+      [t.loan && LN[t.loan] ? LN[t.loan] : '', t.src ? XSRC[t.src] || t.src : ''].filter(Boolean).join('・'), t.memo || '']);
+  }
+  // 庫存損益
+  const hd = [['代號', '名稱', '股數', '持有成本', '平均成本', '現價', '市值', '未實現損益', '報酬率', '累計領息', '含息損益', '含息報酬率', '首次買進']];
+  m.holds.forEach(h => hd.push([h.code, nm(h.code) || h.name, { v: +h.shares, s: 2 }, I(h.cost), F(h.shares ? h.cost / h.shares : 0), F(h.price), I(h.mv), I(h.pl), P(h.ret), I(h.divRecv), I(h.plD), P(h.retD), h.first || '']));
+  hd.push(['合計', '', '', I(m.cost), '', '', I(m.mv), I(m.unreal), P(m.unrealRet), I(m.divHeld), I(m.unreal + m.divHeld), P(m.cost ? (m.unreal + m.divHeld) / m.cost : 0), '']);
+  // 股利
+  const dv = [['日期', '代號', '名稱', '類型', '原始股利', '匯費＋健保', '利息', '實收', '配股股數', '備註']];
+  for (const t of sortTx(a.txns.map(twTx))) {
+    if (t.type === 'cash') dv.push([t.date, t.code || '', nm(t.code), '現金股利', I(origOf(t)), I((t.other || 0) + (t.wtax || 0)), I(t.interest || 0), I(t.amount), '', t.memo || '']);
+    else if (t.type === 'stock') dv.push([t.date, t.code || '', nm(t.code), '配股', '', '', '', '', { v: +t.shares, s: 2 }, t.memo || '']);
+  }
+  const intSum = a.txns.filter(t => t.type === 'cash').reduce((s2, t) => s2 + (twTx(t).interest || 0), 0);
+  dv.push(['合計', '', '', '', I(m.origSum), I(m.otherSum), I(intSum), I(m.cashSum), '', '']);
+  // 實現損益：每一筆賣出（以平均成本計算）
+  const rl = [['賣出日', '代號', '名稱', '股數', '賣出價', '賣出成本（平均成本）', '手續費', '證交稅', '實收', '損益', '報酬率']];
+  const pos = {}; let rSum = 0, cSum = 0, nSum = 0;
+  for (const t of sortTx(a.txns.map(twTx).map(fxTx))) {
+    const p = t.code ? pos[t.code] || (pos[t.code] = { sh: 0, cost: 0 }) : null;
+    if (t.type === 'buy') { p.sh += t.shares; p.cost += t.shares * t.price + (t.fee || 0); }
+    else if (t.type === 'stock' || t.type === 'fxint') p.sh += t.shares;
+    else if (t.type === 'sell') {
+      const sh = Math.min(t.shares, p.sh), avg = p.sh ? p.cost / p.sh : 0, c = avg * sh, net = sh * t.price - (t.fee || 0) - (t.tax || 0);
+      rl.push([t.date, t.code, nm(t.code), { v: sh, s: 2 }, F(t.price), I(c), I(t.fee || 0), I(t.tax || 0), I(net), I(net - c), P(c ? (net - c) / c : 0)]);
+      rSum += net - c; cSum += c; nSum += net; p.cost -= c; p.sh -= sh; if (p.sh <= 0) { p.sh = 0; p.cost = 0; }
+    }
+  }
+  rl.push(['合計', '', '', '', '', I(cSum), '', '', I(nSum), I(rSum), P(cSum ? rSum / cSum : 0)]);
+  // 總覽
+  const ov = [['項目', '金額', '說明'],
+    ['帳戶', a.name, ''], ['匯出日期', todayISO(), ''], ['股價日期', (MARKET && MARKET.date) || '', '每日收盤價'],
+    ['累計存入', I(m.inSum), ''], ['累計出金', I(m.outSum), ''], ['投資總額', I(m.invest), '存入 − 出金 ＋ 用定期定額或其他來源還的借款'],
+    ['帳戶餘額', I(m.balance), '帳戶裡的現金'], ['股票市值', I(m.mv), ''], ['持有成本', I(m.cost), ''], ['未實現損益', I(m.unreal), ''],
+    ['已實現損益', I(m.real), '賣出的價差'], ['累計實收股息', I(m.cashSum), '扣匯費、健保後'], ['累計利息', I(m.loanSum), ''],
+    ['帳戶現值', I(m.value), '帳戶餘額 ＋ 市值'], ['借款餘額', I(m.loanBal), ''], ['扣除借款後淨值', I(m.equity), '帳戶現值 − 借款餘額'],
+    ['總損益（含股息）', I(m.total), ''], ['總報酬率', P(m.totalRet), '總損益 ÷ 投資總額']];
+  return [{ name: '總覽', cols: [18, 16, 36], rows: ov }, { name: '交易紀錄', cols: [11, 14, 9, 18, 16, 15, 9, 9, 13, 11, 12, 9, 16, 24], rows: tx },
+    { name: '庫存損益', cols: [9, 18, 11, 13, 10, 9, 13, 13, 9, 11, 13, 11, 11], rows: hd }, { name: '股利', cols: [11, 9, 18, 10, 11, 11, 9, 11, 10, 24], rows: dv },
+    { name: '實現損益', cols: [11, 9, 18, 10, 9, 18, 9, 9, 13, 12, 9], rows: rl }];
+}
+async function exportXlsx() {
+  const a = acc(); if (!a) return;
+  let blob; try { blob = xlsxBlob(xlsxSheets(a)); } catch (e) { toast('匯出失敗，請再試一次'); return; }
+  const name = `穩穩存_${String(a.name).replace(/[\\/:*?"<>|]/g, '')}_${todayISO()}.xlsx`;
+  try {
+    const file = new File([blob], name, { type: blob.type });
+    if (matchMedia('(pointer:coarse)').matches && navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: name }); return; }
+  } catch (e) { if (e && e.name === 'AbortError') return; }
+  const u = URL.createObjectURL(blob), el = document.createElement('a'); el.href = u; el.download = name; document.body.appendChild(el); el.click(); el.remove();
+  setTimeout(() => URL.revokeObjectURL(u), 10000); toast('已匯出 ' + name);
+}
 async function doExport() {
   const data = JSON.stringify(S, null, 2);
   try {
