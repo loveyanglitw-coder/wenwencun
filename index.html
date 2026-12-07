@@ -1130,7 +1130,7 @@ function pageLedger(a, m) {
   let sum = '', body = '';
   if (V.ledger === 'cash') {
     sum = L('累計存入', money(m.inSum)) + L('投資總額', money(m.invest), '', 'center') + L('出金', money(m.outSum), '', 'right');
-    const list = sortTx(a.txns.filter(t => ['in', 'out', 'fxbuy', 'fxsell', 'fxin', 'fxint', 'lborrow', 'lrepay'].includes(t.type))).reverse();
+    const list = sortTx(a.txns.filter(t => ['in', 'out', 'lborrow', 'lrepay'].includes(t.type))).reverse(); // 外幣的買賣、存入、利息在外幣明細頁看，這裡不列
     const lnName = t => ((a.loans || []).find(x => x.id === t.loan) || {}).name || '借款';
     const fxs = 'background:#E3EEFB;color:#185FA5';
     const lab = { in: ['存入', 'background:var(--accent-soft);color:var(--accent)'], out: ['出金', 'background:var(--sunk);color:var(--ink)'], fxbuy: ['買外幣', fxs], fxsell: ['賣外幣', fxs], fxint: ['外幣息', fxs], fxin: ['存外幣', fxs], lborrow: ['借入', 'background:var(--gold-soft);color:var(--gold)'], lrepay: ['還款', 'background:var(--gold-soft);color:var(--gold)'] };
