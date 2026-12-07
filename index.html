@@ -346,6 +346,7 @@ function fxTx(t) {
   if (t.type === 'fxin') return Object.assign({}, t, { type: 'buy', code: t.cur, shares: t.qty, price: t.rate, fee: 0, fxin: true });
   return t;
 }
+const loanPer = x => Math.round((+x.years || 0) * 12); // 期數（月）；資料仍存 years＝期數÷12
 // ---- 借款：帳戶 loans:[{id,name,kind:'pledge'|'credit',rate,years,start}]；交易 lborrow 借入／lrepay 還本金；付利息記成 type 'loan' 並帶 loan id ----
 const LOAN_ON = true; // 借款功能：個人版、公開版都開放
 const LOAN_PLUS = true; // 股利利息指定借款、信貸期數／明細、借款設定：個人版、公開版都開放
@@ -964,8 +965,8 @@ function heroFx(a, m) {
     </div>`;
 }
 function heroLoan(a, m) {
-  const L = loanStats(a), act = L.filter(x => x.bal > 0 || !x.borrowed);
-  if (!L.length) return `<div><div class="lbl">借款</div><div class="big" style="font-size:26px">還沒有借款紀錄</div><div class="lbl" style="font-size:12px;margin-top:4px">質押、信貸借來的錢買股，記在這裡就能看到借款餘額、利息與自有資金報酬</div></div>
+  const L = loanStats(a).filter(x => x.bal > 0), act = L; // 只顯示還有餘額的借款（已還清、已刪除的不顯示）
+  if (!L.length) return `<div><div class="lbl">借款</div><div class="big" style="font-size:26px">${(a.loans || []).length ? '目前沒有未還清的借款' : '還沒有借款紀錄'}</div><div class="lbl" style="font-size:12px;margin-top:4px">質押、信貸借來的錢買股，記在這裡就能看到借款餘額、利息與自有資金報酬</div></div>
     <button class="btn primary" data-a="addLoan" style="align-self:flex-start">新增借款</button>`;
   const bal = L.reduce((s, x) => s + x.bal, 0), mInt = L.reduce((s, x) => s + x.monthInt, 0), paidInt = L.reduce((s, x) => s + x.interest, 0), accInt = L.reduce((s, x) => s + x.accrued, 0);
   const lev = m.equity > 0 ? m.mv / m.equity : 0, divCover = paidInt ? m.cashSum / paidInt : 0;
@@ -975,7 +976,7 @@ function heroLoan(a, m) {
       <div class="hrow"><span>累積利息<span style="font-size:11px;opacity:.7">（未還清的借款）</span></span><span class="num ${accInt ? 'downc' : ''}">${money(-accInt)}</span></div>
     </div>
     ${L.map(x => { const p = x.borrowed ? Math.min(1, x.repaid / x.borrowed) : 0; return `<button class="loan-row" data-a="loanAct" data-v="${esc(x.id)}">
-      <span class="lr1"><b>${esc(x.name)}<span class="ltag">${grp(x.rate || 0, 2)}%${x.kind === 'credit' && x.years ? '・' + x.years + ' 年' : ''}</span></b><b class="num goldc">${money(x.bal)}</b></span>
+      <span class="lr1"><b>${esc(x.name)}<span class="ltag">${grp(x.rate || 0, 2)}%${x.kind === 'credit' && x.years ? '・' + loanPer(x) + ' 期' : ''}</span></b><b class="num goldc">${money(x.bal)}</b></span>
       <span class="lbar"><i style="width:${(p * 100).toFixed(1)}%"></i></span>
       <span class="lr1 s"><span class="num">已借 ${money(x.borrowed)}・${x.kind === 'credit' ? '已還 ' + grp(p * 100, 0) + '%' : '已還 ' + money(x.repaid)}</span><span class="num">${x.kind === 'credit' && x.pmt ? '月繳 ' + money(x.pmt) : '月息約 ' + money(x.monthInt)}</span></span>
     </button>`; }).join('')}
@@ -1165,7 +1166,7 @@ function pageLedger(a, m) {
     const tg = { lborrow: '借入', lrepay: '還款', loan: '利息' }, SRC = { div: '股利', dca: '定期定額', other: '其他' };
     const multi = id => T.filter(x => x.loanId === id).length > 1;
     body = (T.length ? `<div class="ln-track" data-n="${T.length}">${T.map(x => { const p = x.principal ? Math.min(1, x.repaid / x.principal) : 0; return `<button class="card pad rowbtn loan-card ln-slide ${x.paidOff ? 'off' : ''}" data-a="loanRepay" data-v="${esc(x.loanId)}" data-tr="${esc(x.id)}">
-        <span class="lc1"><b>${esc(x.name)}${multi(x.loanId) ? `<span class="small" style="font-weight:500">　第 ${x.no} 筆</span>` : ''}</b><span class="tag" style="background:var(--gold-soft);color:var(--gold)">${LOAN_KIND[x.kind] || '借款'}・${grp(x.rate, 2)}%${x.kind === 'credit' && x.years ? '・' + x.years + ' 年' : ''}</span></span>
+        <span class="lc1"><b>${esc(x.name)}${multi(x.loanId) ? `<span class="small" style="font-weight:500">　第 ${x.no} 筆</span>` : ''}</b><span class="tag" style="background:var(--gold-soft);color:var(--gold)">${LOAN_KIND[x.kind] || '借款'}・${grp(x.rate, 2)}%${x.kind === 'credit' && x.years ? '・' + loanPer(x) + ' 期' : ''}</span></span>
         <span class="lc3"><span><span class="k">借款金額</span><b class="num">${money(x.principal)}</b></span><span><span class="k">已還本金</span><b class="num">${money(x.repaid)}</b></span><span style="text-align:right"><span class="k">餘額</span><b class="num gold">${money(x.bal)}</b></span></span>
         <span class="bar"><span style="width:${(p * 100).toFixed(1)}%;background:var(--gold)"></span></span>
         <span class="lc1 small"><span class="num">每月利息 ${money(x.monthInt)}${x.kind === 'credit' && x.pmt && !x.paidOff ? `（月繳 ${money(x.pmt)}）` : ''}</span><span class="num">累積利息 ${money(x.accrued)}</span></span>
@@ -1686,8 +1687,8 @@ function renderSheetInner(only) {
     body = cur ? `<div class="loan-chips">${LS.map(x => `<button type="button" class="btn small ${x.id === cur.id ? 'primary' : 'ghost'}" data-a="loanPick" data-v="${esc(x.id)}">${esc(x.name)}</button>`).join('')}</div>
       <div class="grid2">${field('x-lname', '借款名稱', inp('x-lname', 'lname', f.lname ?? cur.name, ''))}${field('x-lrate', '年利率 %', inp('x-lrate', 'lrate', f.lrate ?? cur.rate, 'class="num" type="text" inputmode="decimal"'))}</div>
       ${segBar(Object.entries(LOAN_KIND), kind, 'lkind')}
-      ${kind === 'credit' ? field('x-lyears', '貸款年數（算期數與月付金）', inp('x-lyears', 'lyears', f.lyears ?? (cur.years || ''), 'class="num" type="text" inputmode="decimal" placeholder="7"')) : ''}
-      <p class="small" style="margin:0">改成「信用貸款」並填年數後，還本金時會出現「本加息（月繳）」，借款頁也會顯示期數、月付金和還款明細。已記的借入、還款、利息紀錄都不會變。</p>` : '<p class="small">還沒有借款。</p>';
+      ${kind === 'credit' ? field('x-lyears', '期別（共幾期，月繳；算月付金）', inp('x-lyears', 'lyears', f.lyears ?? (cur.years ? loanPer(cur) : ''), 'class="num" type="text" inputmode="numeric" placeholder="84"')) : ''}
+      <p class="small" style="margin:0">改成「信用貸款」並填期別（共幾期）後，還本金時會出現「本加息（月繳）」，借款頁也會顯示期數、月付金和還款明細。已記的借入、還款、利息紀錄都不會變。</p>` : '<p class="small">還沒有借款。</p>';
   } else if (t === 'lborrow' || t === 'lrepay' || t === 'lint') {
     // 只列還有餘額的借款（已還清、已刪除的不列；修改舊紀錄時保留原本那筆）
     const L = loanStats(a).filter(x => x.bal > 0 || (sh.editId && x.id === sh.loanId)), isNew = t === 'lborrow' && (sh.loanId === '__new' || !L.length), cur = isNew ? null : L.find(x => x.id === sh.loanId) || L[0];
@@ -1706,7 +1707,7 @@ function renderSheetInner(only) {
     body = `${chips.length ? `<div class="loan-chips">${chips.map(([id, n]) => `<button type="button" class="btn small ${(isNew ? '__new' : cur && cur.id) === id ? 'primary' : 'ghost'}" data-a="loanPick" data-v="${esc(id)}">${n}</button>`).join('')}</div>` : `<p class="small" style="margin:0">先新增一筆借款（例如元大證金股票質押、信用貸款），借到的錢會撥進帳戶餘額。</p>`}
       ${t === 'lborrow' ? `<div class="grid2">${field('x-lname', '借款名稱', inp('x-lname', 'lname', f.lname ?? (cur ? cur.name : ''), 'placeholder="例：元大證金 股票質押"'))}${field('x-lrate', '年利率 %', inp('x-lrate', 'lrate', f.lrate ?? (cur ? cur.rate : ''), 'class="num" type="text" inputmode="decimal" placeholder="3.92"'))}</div>
       ${segBar(Object.entries(LOAN_KIND), kind, 'lkind')}
-      ${kind === 'credit' ? field('x-lyears', '貸款年數（算每月還款）', inp('x-lyears', 'lyears', f.lyears ?? (cur ? cur.years || '' : ''), 'class="num" type="text" inputmode="numeric" placeholder="7"')) : ''}` : ''}
+      ${kind === 'credit' ? field('x-lyears', '期別（共幾期，月繳；算每月還款）', inp('x-lyears', 'lyears', f.lyears ?? (cur && cur.years ? loanPer(cur) : ''), 'class="num" type="text" inputmode="numeric" placeholder="84"')) : ''}` : ''}
       ${t === 'lrepay' && trs.length > 1 ? `<div class="loan-chips">${trs.map(x => `<button type="button" class="btn small ${x.id === sh.trId ? 'primary' : 'ghost'}" data-a="trPick" data-v="${esc(x.id)}">${roc(x.date)}・餘 ${money(x.bal, { show: true })}</button>`).join('')}</div>` : ''}
       ${isCredit ? `${segBar([['pi', '本加息（月繳）'], ['p', '只還本金']], sh.lmode || 'pi', 'lmode')}` : ''}
       ${t === 'lrepay' ? `<p class="small" style="margin:0">這次用什麼還？</p>${segBar([['dca', '定期定額'], ['div', '股利'], ['other', '其他']], sh.lsrc || 'dca', 'lsrc')}` : ''}
@@ -1790,9 +1791,9 @@ function saveSheet() {
   } else if (t === 'ledit') {
     const L = (a0.loans || []).find(x => x.id === sh.loanId) || (a0.loans || [])[0];
     if (!L) return toast('還沒有借款');
-    const name = String(f.lname ?? L.name).trim(), rate = num(f.lrate ?? L.rate), kind = sh.lkind || L.kind || 'pledge', years = num(f.lyears ?? (L.years || 0));
+    const name = String(f.lname ?? L.name).trim(), rate = num(f.lrate ?? L.rate), kind = sh.lkind || L.kind || 'pledge', years = num(f.lyears ?? loanPer(L)) / 12;
     if (!name) return toast('請填借款名稱');
-    if (kind === 'credit' && !(years > 0)) return toast('信用貸款請填貸款年數');
+    if (kind === 'credit' && !(years > 0)) return toast('信用貸款請填期別');
     Object.assign(L, { name, rate, kind, years: kind === 'credit' ? years : undefined }); if (L.years === undefined) delete L.years;
     V.sheet = null; persist(); render(); toast('已更新「' + name + '」的設定'); return;
   } else if (t === 'lborrow' || t === 'lrepay' || t === 'lint') {
@@ -1800,7 +1801,7 @@ function saveSheet() {
     let L = sh.loanId === '__new' ? null : a0.loans.find(x => x.id === sh.loanId) || (t !== 'lborrow' ? a0.loans[0] : null);
     const lamtEl = $('#x-lamt'), amount = Math.round(num(f.lamt != null && f.lamt !== '' ? f.lamt : lamtEl ? lamtEl.value : 0));
     if (t === 'lborrow') {
-      const name = String(f.lname ?? (L ? L.name : '')).trim(), rate = num(f.lrate ?? (L ? L.rate : 0)), kind = sh.lkind || (L ? L.kind : 'pledge'), years = num(f.lyears ?? (L ? L.years : 0));
+      const name = String(f.lname ?? (L ? L.name : '')).trim(), rate = num(f.lrate ?? (L ? L.rate : 0)), kind = sh.lkind || (L ? L.kind : 'pledge'), years = num(f.lyears ?? (L ? loanPer(L) : 0)) / 12;
       if (!name) return toast('請填借款名稱');
       if (!(amount > 0)) return toast('請填金額');
       const yrs = kind === 'credit' ? years : undefined, sameAs = x => x.name === name && x.kind === kind && (+x.rate || 0) === rate && (kind !== 'credit' || (+x.years || 0) === years);
