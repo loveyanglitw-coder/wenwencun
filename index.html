@@ -348,6 +348,9 @@ function fxTx(t) {
 }
 // ---- 借款：帳戶 loans:[{id,name,kind:'pledge'|'credit',rate,years,start}]；交易 lborrow 借入／lrepay 還本金；付利息記成 type 'loan' 並帶 loan id ----
 const LOAN_ON = true; // 借款功能：個人版、公開版都開放
+const LOAN_PLUS = window.APP_EDITION === 'personal'; // 股利利息指定借款、信貸期數／明細、借款設定：先只開個人版
+const monDiff = (d1, d2) => { const [y1, m1, a1] = d1.split('-').map(Number), [y2, m2, a2] = d2.split('-').map(Number); return Math.max(0, (y2 - y1) * 12 + (m2 - m1) - (a2 < a1 ? 1 : 0)); };
+const addYM = (d, n) => { let [y, m] = d.split('-').map(Number); m += n; y += Math.floor((m - 1) / 12); m = ((m - 1) % 12 + 12) % 12 + 1; return y + '-' + String(m).padStart(2, '0'); };
 const LOAN_KIND = { pledge: '股票質押', credit: '信用貸款', other: '其他借款' };
 // 每次借入＝一筆（tranche）；還款帶 tr 指定還哪一筆，沒指定的依先借先還分配；利息按日計息：餘額 × 年利率 × 天數 ÷ 365
 const loanDays = (d1, d2) => Math.max(0, Math.round((new Date(d2 + 'T00:00:00') - new Date(d1 + 'T00:00:00')) / 86400000));
@@ -355,7 +358,7 @@ function loanTranches(a, skip) {
   const today = todayISO(), out = [];
   for (const L of a.loans || []) {
     const tr = sortTx(a.txns.filter(t => t.loan === L.id && t.type === 'lborrow')).map((t, k) => ({ id: t.id, loanId: L.id, name: L.name, kind: L.kind, rate: L.rate || 0, years: L.years, date: t.date, principal: t.amount, no: k + 1, pays: [] }));
-    for (const r of sortTx(a.txns.filter(t => t.loan === L.id && t.type === 'lrepay' && t.id !== skip))) {
+    for (const r of sortTx(a.txns.filter(t => t.loan === L.id && t.type === 'lrepay' && t.id !== skip && !(skip && t.pair === skip)))) {
       let left = r.amount;
       const target = r.tr && tr.find(x => x.id === r.tr);
       // 指定了哪一筆：只還那一筆，多的不會流到其他筆；沒指定的舊紀錄才依先借先還分配
@@ -368,6 +371,21 @@ function loanTranches(a, skip) {
       if (bal > 0) acc += bal * x.rate / 100 * loanDays(from, today) / 365;
       const r = x.rate / 100 / 12;
       let pmt = 0; if (x.kind === 'credit' && x.years > 0) { const n = x.years * 12; pmt = Math.round(r ? x.principal * r / (1 - Math.pow(1 + r, -n)) : x.principal / n); }
+      const cr = {};
+      if (LOAN_PLUS && x.kind === 'credit' && x.years > 0) {
+        // 期數不變、降低月付金：剩餘本金 ÷ 剩餘期數重算月付金
+        const N = Math.round(x.years * 12), k = Math.min(N, monDiff(x.date, today)), b0 = Math.max(0, bal), nRem = b0 > 0 ? Math.max(1, N - k) : 0;
+        cr.pmt0 = pmt; cr.N = N; cr.paidN = k; cr.remN = nRem; cr.endYM = addYM(x.date, N);
+        if (b0 > 0) pmt = Math.round(r ? b0 * r / (1 - Math.pow(1 + r, -nRem)) : b0 / nRem);
+        const sched = []; let b = b0;
+        for (let i = 1; i <= nRem && b > 0; i++) { const it = Math.round(b * r), pr = i === nRem ? b : Math.min(b, pmt - it); b = Math.max(0, b - pr); sched.push({ i: k + i, ym: addYM(x.date, k + i), pay: pr + it, prin: pr, int: it, bal: b }); }
+        cr.sched = sched; cr.remInt = sched.reduce((s2, q) => s2 + q.int, 0);
+      }
+      if (LOAN_PLUS) {
+        const one = tr.length === 1, trOf = t => { const q = t.pair && a.txns.find(y => y.pair === t.pair && y.type === 'lrepay'); return q ? q.tr : null; };
+        cr.paidInt = a.txns.reduce((s2, t) => s2 + (t.type === 'loan' && t.loan === L.id && (one || trOf(t) === x.id) ? t.amount : 0) + (t.type === 'cash' && t.iloan === L.id && (one || t.itr === x.id) ? t.interest || 0 : 0), 0);
+      }
+      Object.assign(x, cr);
       out.push(Object.assign(x, { byDiv: x.pays.reduce((s, p) => s + (p.src === 'div' ? p.amt : 0), 0), byDca: x.pays.reduce((s, p) => s + (p.src === 'dca' ? p.amt : 0), 0), byOther: x.pays.reduce((s, p) => s + (p.src === 'other' ? p.amt : 0), 0), repaid: x.principal - Math.max(0, bal), bal: Math.max(0, bal), monthInt: Math.round(Math.max(0, bal) * r), accrued: Math.round(acc), days: loanDays(x.date, bal > 0 ? today : end), paidOff: bal <= 0, pmt }));
     }
   }
@@ -376,7 +394,7 @@ function loanTranches(a, skip) {
 function loanStats(a) {
   const T = loanTranches(a);
   return (a.loans || []).map(L => {
-    const my = T.filter(x => x.loanId === L.id), interest = a.txns.filter(t => t.loan === L.id && t.type === 'loan').reduce((s, t) => s + t.amount, 0);
+    const my = T.filter(x => x.loanId === L.id), interest = a.txns.filter(t => t.loan === L.id && t.type === 'loan').reduce((s, t) => s + t.amount, 0) + a.txns.filter(t => t.type === 'cash' && t.iloan === L.id).reduce((s, t) => s + (t.interest || 0), 0);
     const borrowed = my.reduce((s, x) => s + x.principal, 0), repaid = my.reduce((s, x) => s + x.repaid, 0), bal = borrowed - repaid;
     const accrued = my.filter(x => !x.paidOff).reduce((s, x) => s + x.accrued, 0), monthInt = my.reduce((s, x) => s + x.monthInt, 0), pmt = my.filter(x => !x.paidOff).reduce((s, x) => s + x.pmt, 0);
     const first = my.length ? my[0].date : null;
@@ -1140,7 +1158,7 @@ function pageLedger(a, m) {
     const bal = LS.reduce((s, x) => s + x.bal, 0), mi = LS.reduce((s, x) => s + x.monthInt, 0), accInt = LS.reduce((s, x) => s + x.accrued, 0);
     sum = L('借款餘額', money(bal), 'gold') + L('本月預估利息', money(mi), '', 'center') + L('累積利息', money(-accInt), '', 'right');
     const lnName = id => (LS.find(x => x.id === id) || {}).name || '借款';
-    const recs = sortTx(a.txns.filter(t => t.loan && ['lborrow', 'lrepay', 'loan'].includes(t.type))).reverse();
+    const recs = sortTx(a.txns.filter(t => (t.loan && ['lborrow', 'lrepay', 'loan'].includes(t.type)) || (LOAN_PLUS && t.type === 'cash' && t.iloan && t.interest > 0))).reverse();
     const tg = { lborrow: '借入', lrepay: '還款', loan: '利息' }, SRC = { div: '股利', dca: '定期定額', other: '其他' };
     const multi = id => T.filter(x => x.loanId === id).length > 1;
     body = (T.length ? `<div class="ln-track" data-n="${T.length}">${T.map(x => { const p = x.principal ? Math.min(1, x.repaid / x.principal) : 0; return `<button class="card pad rowbtn loan-card ln-slide ${x.paidOff ? 'off' : ''}" data-a="loanRepay" data-v="${esc(x.loanId)}" data-tr="${esc(x.id)}">
@@ -1148,12 +1166,19 @@ function pageLedger(a, m) {
         <span class="lc3"><span><span class="k">借款金額</span><b class="num">${money(x.principal)}</b></span><span><span class="k">已還本金</span><b class="num">${money(x.repaid)}</b></span><span style="text-align:right"><span class="k">餘額</span><b class="num gold">${money(x.bal)}</b></span></span>
         <span class="bar"><span style="width:${(p * 100).toFixed(1)}%;background:var(--gold)"></span></span>
         <span class="lc1 small"><span class="num">每月利息 ${money(x.monthInt)}${x.kind === 'credit' && x.pmt && !x.paidOff ? `（月繳 ${money(x.pmt)}）` : ''}</span><span class="num">累積利息 ${money(x.accrued)}</span></span>
+        ${x.N ? `<span class="lc1 small"><span class="num">第 ${Math.min(x.paidN, x.N)}／${x.N} 期・${x.paidOff ? '已還清' : '剩 ' + x.remN + ' 期'}</span><span class="num">預計 ${(+x.endYM.slice(0, 4) - 1911)}/${x.endYM.slice(5)} 還清</span></span>
+        ${x.paidOff ? '' : `<span class="lc1 small"><span class="num">月付 ${money(x.pmt)}${Math.abs(x.pmt - x.pmt0) > 1 ? `（原 ${money(x.pmt0)}）` : ''}</span><span class="num">本金 ${money(x.sched[0] ? x.sched[0].prin : 0)}＋利息 ${money(x.sched[0] ? x.sched[0].int : 0)}</span></span>`}
+        <span class="lc1 small"><span class="num">已付利息 ${money(x.paidInt || 0)}</span><span class="num">預估剩餘利息 ${money(x.remInt || 0)}</span></span>` : LOAN_PLUS && x.paidInt ? `<span class="lc1 small"><span class="num">已付利息 ${money(x.paidInt)}</span><span></span></span>` : ''}
         ${x.byDiv || x.byDca || x.byOther ? `<span class="lc1 small"><span class="num">股利還 ${money(x.byDiv)}</span><span class="num">定期定額還 ${money(x.byDca)}</span>${x.byOther ? `<span class="num">其他還 ${money(x.byOther)}</span>` : ''}</span>` : ''}
         <span class="lc1 small"><span class="num">${roc(x.date)} 借入・${x.paidOff ? '已還清（' + x.days + ' 天）' : '已借 ' + x.days + ' 天'}</span><span style="color:var(--accent);font-weight:600">${x.paidOff ? '' : '點一下記還款 ›'}</span></span>
       </button>`; }).join('')}</div>${T.length > 1 ? `<div class="tgt-dots ln-dots" aria-hidden="true">${T.map((_, k) => `<span class="${k === (V.lnIdx || 0) % T.length ? 'on' : ''}"></span>`).join('')}</div>` : ''}` : `<div class="list"><div class="empty">還沒有借款紀錄</div></div>`) +
-      `<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn small" data-a="addLoan">＋ 新增借款</button>${LS.length ? `<button class="btn small ghost" data-a="loanInt">記利息</button>` : ''}</div>` +
+      (LOAN_PLUS ? T.filter(x => x.N && !x.paidOff && x.sched && x.sched.length).map(x => `<details class="card pad" style="margin-top:2px"><summary style="cursor:pointer;font-weight:600">${esc(x.name)}${multi(x.loanId) ? '　第 ' + x.no + ' 筆' : ''} 還款明細（剩 ${x.remN} 期）</summary>
+        <div class="scroll" style="margin-top:8px"><table style="width:100%;border-collapse:collapse;font-size:13px"><tr class="small"><td style="padding:4px">期</td><td>月份</td><td style="text-align:right">月付</td><td style="text-align:right">本金</td><td style="text-align:right">利息</td><td style="text-align:right;padding-right:4px">剩餘本金</td></tr>
+        ${x.sched.map(q => `<tr style="border-top:1px solid var(--line)"><td style="padding:4px" class="num">${q.i}</td><td class="num">${+q.ym.slice(0, 4) - 1911}/${q.ym.slice(5)}</td><td class="num" style="text-align:right">${money(q.pay)}</td><td class="num" style="text-align:right">${money(q.prin)}</td><td class="num" style="text-align:right">${money(q.int)}</td><td class="num" style="text-align:right;padding-right:4px">${money(q.bal)}</td></tr>`).join('')}</table></div>
+        <p class="small" style="margin:6px 0 0">依目前剩餘本金 ${money(x.bal)}、年利率 ${grp(x.rate, 2)}%、剩 ${x.remN} 期試算（期數不變；提前還本金後月付金會降低）。實際以銀行為準。</p></details>`).join('') : '') +
+      `<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn small" data-a="addLoan">＋ 新增借款</button>${LS.length ? `<button class="btn small ghost" data-a="loanInt">記利息</button>` : ''}${LOAN_PLUS && LS.length ? `<button class="btn small ghost" data-a="loanSet">借款設定</button>` : ''}</div>` +
       `<div class="h2row"><h2 style="font-size:15px">每筆紀錄</h2><span class="small">點一筆可修改</span></div>` +
-      (recs.length ? `<div class="list">${recs.map(t => `<div class="row tap" data-a="editTx" data-v="${t.id}" role="button" tabindex="0" aria-label="修改這筆"><span class="tag" style="background:var(--gold-soft);color:var(--gold);white-space:nowrap">${tg[t.type]}</span><div class="main"><span class="t">${esc(lnName(t.loan))}</span><span class="st num">${roc(t.date)}${t.type === 'lrepay' && SRC[t.src] ? '・' + SRC[t.src] : ''}${t.memo && t.memo !== lnName(t.loan) + ' 利息' ? '・' + esc(t.memo) : ''}</span></div><span class="num" style="font-weight:600">${t.type === 'lborrow' ? '+' : '−'}${money(t.amount)}</span>${delBtn(t.id)}</div>`).join('')}</div>` : `<div class="list"><div class="empty">還沒有借入、還款或利息紀錄</div></div>`);
+      (recs.length ? `<div class="list">${recs.map(t => t.type === 'cash' ? `<div class="row tap" data-a="editTx" data-v="${t.id}" role="button" tabindex="0" aria-label="修改這筆"><span class="tag" style="background:var(--gold-soft);color:var(--gold);white-space:nowrap">利息</span><div class="main"><span class="t">${esc(lnName(t.iloan))}</span><span class="st num">${roc(t.date)}・從 ${esc(t.code)} 股利付</span></div><span class="num" style="font-weight:600">−${money(t.interest)}</span></div>` : `<div class="row tap" data-a="editTx" data-v="${t.id}" role="button" tabindex="0" aria-label="修改這筆"><span class="tag" style="background:var(--gold-soft);color:var(--gold);white-space:nowrap">${tg[t.type]}</span><div class="main"><span class="t">${esc(lnName(t.loan))}</span><span class="st num">${roc(t.date)}${t.type === 'lrepay' && SRC[t.src] ? '・' + SRC[t.src] : ''}${t.type === 'lrepay' && t.pair && a.txns.some(y => y.pair === t.pair && y.type === 'cash') ? '（股利通知一起記）' : ''}${t.memo && t.memo !== lnName(t.loan) + ' 利息' ? '・' + esc(t.memo) : ''}</span></div><span class="num" style="font-weight:600">${t.type === 'lborrow' ? '+' : '−'}${money(t.amount)}</span>${delBtn(t.id)}</div>`).join('')}</div>` : `<div class="list"><div class="empty">還沒有借入、還款或利息紀錄</div></div>`);
   } else {
     sum = L('原始股利', money(m.origSum)) + L(m.wtaxSum ? '匯費・日本稅' : '匯費', money(-m.otherSum), '', 'center') + L('利息', money(-m.loanSum), '', 'center') + L('最後股利', money(m.netDiv), 'gold', 'right');
     const pend = pendingDivs(a);
@@ -1519,6 +1544,7 @@ function pagePlan(a, m) {
 const TYPES = [['buy', '買進'], ['sell', '賣出'], ['div', '配息／配股'], ['loan', '利息'], ['in', '存入'], ['out', '出金'], ['fxbuy', '買進'], ['fxsell', '賣出'], ['fxin', '存入'], ['fxint', '利息']];
 const GROUPS = { money: ['資金', ['in', 'out']], trade: ['股票交易', ['buy', 'sell']], div: ['股利', ['div']], fx: ['外幣', ['fxbuy', 'fxsell', 'fxin', 'fxint']] };
 if (LOAN_ON) { GROUPS.lend = ['借款', ['lborrow', 'lrepay', 'lint']]; TYPES.push(['lborrow', '借入'], ['lrepay', '還本金'], ['lint', '付利息']); }
+if (LOAN_ON && LOAN_PLUS) { GROUPS.lend[1].push('ledit'); TYPES.push(['ledit', '設定']); }
 const groupOf = t => Object.keys(GROUPS).find(g => GROUPS[g][1].includes(t)) || 'trade';
 function contextType() {
   if (V.page === 'stock') return 'buy';
@@ -1537,13 +1563,14 @@ function openSheet(type, code) {
 }
 function openEdit(id) {
   const a = acc(), t = a.txns.find(x => x.id === id); if (!t) return;
+  if (t.pair && t.type !== 'cash') { const c = a.txns.find(x => x.pair === t.pair && x.type === 'cash'); if (c) return openEdit(c.id); }
   const sh = { type: t.type, accId: a.id, code: t.code || '', date: t.date, unit: 'lot', feeTouched: false, taxTouched: false, rate: null, f: { memo: t.memo || '' }, filledFor: null, cashTouched: false, sshTouched: false, otherTouched: false, editId: id, editAcc: a.id, keepEv: t.ev, wasJP: isJP(t.code) };
   if (t.type === 'buy' || t.type === 'sell') {
     sh.unit = t.shares % 1000 === 0 && !isJP(t.code) ? 'lot' : 'sh'; if (t.fx) sh.f.fx = String(t.fx); sh.f.qty = String(sh.unit === 'lot' ? t.shares / 1000 : t.shares); sh.f.price = String(t.price);
     sh.feeTouched = true; sh.f.fee = String(t.fee || 0); if (t.type === 'sell') { sh.taxTouched = true; sh.f.tax = String(t.tax || 0); }
   } else if (t.type === 'cash' || t.type === 'stock') {
     sh.type = 'div'; sh.filledFor = t.code; if (t.shares) sh.f.held = String(t.shares);
-    if (t.type === 'cash') { sh.f.per = t.perShare != null ? String(t.perShare) : ''; sh.f.perStock = ''; sh.cashTouched = true; sh.f.cash = String(origOf(t)); sh.otherTouched = true; sh.f.other = String(t.other || 0); sh.f.interest = t.interest ? String(t.interest) : ''; if (isJP(t.code)) { sh.wtaxTouched = true; sh.f.wtax = String(t.wtax || 0); if (t.fx) sh.f.fx = String(t.fx); } }
+    if (t.type === 'cash') { sh.f.per = t.perShare != null ? String(t.perShare) : ''; sh.f.perStock = ''; sh.cashTouched = true; sh.f.cash = String(origOf(t)); sh.otherTouched = true; sh.f.other = String(t.other || 0); sh.f.interest = t.interest ? String(t.interest) : ''; if (t.iloan) { sh.iloan = t.iloan; sh.itr = t.itr || null; } if (t.pair) { sh.pairOf = t.pair; const q = a.txns.find(y => y.pair === t.pair && y.type === 'lrepay'); if (q) sh.f.dprin = String(q.amount); } if (isJP(t.code)) { sh.wtaxTouched = true; sh.f.wtax = String(t.wtax || 0); if (t.fx) sh.f.fx = String(t.fx); } }
     else { delete sh.f.held; sh.f.per = ''; sh.f.perStock = t.perShare != null ? String(t.perShare) : ''; sh.sshTouched = true; sh.f.stockSh = String(t.shares); sh.cashTouched = true; sh.f.cash = ''; }
   } else if (t.type.startsWith('fx')) { sh.cur = t.cur; sh.f.fqty = String(t.qty); if (t.rate) sh.f.fxrate = String(t.rate); if (t.fee) sh.f.fee = String(t.fee); }
   else if (t.loan && LOAN_ON && t.pair) { const both = a.txns.filter(x => x.pair === t.pair), r = both.find(x => x.type === 'lrepay'), i = both.find(x => x.type === 'loan'); sh.type = 'lrepay'; sh.lmode = 'pi'; sh.pairOf = t.pair; sh.editId = t.pair; sh.loanId = t.loan; sh.trId = (r && r.tr) || null; sh.lsrc = t.src || null; sh.f.lamt = String((r ? r.amount : 0) + (i ? i.amount : 0)); sh.f.lpint = String(i ? i.amount : 0); }
@@ -1573,7 +1600,8 @@ function divForm(a, sh) { // live dividend math from 庫存 × 每股股利; eve
   const other = sh.otherTouched ? num(f.other) : autoOther;
   const wtax = jp ? (sh.wtaxTouched ? num(f.wtax) : Math.floor(cash * JP_TAX)) : 0;
   const interest = jp ? 0 : num(f.interest), orig = cash;
-  return { curHeld, held, per, perStock, cash, stockSh, other, wtax, interest, orig, fin: cash - other - interest - wtax, jp };
+  const dprin = LOAN_PLUS && !jp && sh.iloan ? Math.round(num(f.dprin)) : 0;
+  return { curHeld, held, per, perStock, cash, stockSh, other, wtax, interest, orig, fin: cash - other - interest - wtax, jp, dprin };
 }
 function renderSheet(only) { FORCE_TWD = true; try { return renderSheetInner(only); } finally { FORCE_TWD = false; } }
 function renderSheetInner(only) {
@@ -1627,6 +1655,10 @@ function renderSheetInner(only) {
         ${field('x-other', (d.jp ? '其他費用（券商手續費等，日圓）' : '其他費用（匯費、補充保費）') + autoTag(sh.otherTouched, 'other'), inp('x-other', 'other', d.other || '', 'class="num" type="text" inputmode="numeric" placeholder="0"'))}
         ${d.jp ? field('x-wtax', `日本扣稅（${grp(JP_TAX * 100, 3)}%）` + autoTag(sh.wtaxTouched, 'wtax'), inp('x-wtax', 'wtax', d.wtax || '', 'class="num" type="text" inputmode="numeric" placeholder="0"')) : ''}
       </div>
+      ${LOAN_PLUS && !d.jp && (a.loans || []).length ? (() => { const TR = loanTranches(a, sh.pairOf).filter(x => !x.paidOff || x.id === sh.itr), cur = TR.find(x => x.id === sh.itr); return `<div class="card pad" style="display:flex;flex-direction:column;gap:8px;background:var(--bg)"><span class="k" style="font-weight:600">這筆利息付給哪一筆借款？</span>
+        <div class="loan-chips"><button type="button" class="btn small ${sh.iloan ? 'ghost' : 'primary'}" data-a="iloanPick" data-v="">不指定</button>${TR.map(x => `<button type="button" class="btn small ${x.id === sh.itr ? 'primary' : 'ghost'}" data-a="iloanPick" data-v="${esc(x.id)}">${esc(x.name)}${TR.filter(y => y.loanId === x.loanId).length > 1 ? '・' + roc(x.date) : ''}</button>`).join('')}</div>
+        ${cur ? `<div class="grid2">${field('x-dprin', '同時用這筆股利還本金' + (cur.kind === 'credit' && cur.pmt ? `<span class="small">　月付 ${money(cur.pmt, { show: true })}</span>` : ''), inp('x-dprin', 'dprin', f.dprin ?? '', `class="num" type="text" inputmode="numeric" placeholder="${cur.kind === 'credit' && cur.pmt ? Math.max(0, Math.min(cur.bal, cur.pmt - cur.monthInt)) : 0}"`))}<div class="field"><span class="k">${esc(cur.name)}</span><span class="small num" style="display:block;padding-top:6px">餘額 ${money(cur.bal, { show: true })}・本月利息約 ${money(cur.monthInt, { show: true })}</span></div></div>
+        <p class="small" style="margin:0">利息填在上面的「利息」欄；要連本金一起還（本＋息）就在這裡填本金，會在借款頁記一筆「還本金・股利」。<b>借款頁就不要再記同一筆</b>，不然會重複。</p>` : ''}</div>`; })() : ''}
       <p class="small" style="margin:0">庫存依除權息日前一天的持股自動帶入。配發現金 = 庫存 × 每股現金股利；配發股數 = 庫存 × 每股股票股利 ÷ 10。標「自動計算」的欄位也可以直接改成實際金額。</p>
       <div class="card" data-live="sum" style="background:var(--gold-soft);padding:12px 14px;display:flex;flex-direction:column;gap:6px">
         ${d.jp ? `<div class="lr"><span>原始股利金額</span><b class="num">¥${grp(d.orig)}</b></div>
@@ -1636,13 +1668,22 @@ function renderSheetInner(only) {
         <div class="lr"><span>換算台幣（入帳匯率 ${esc(f.fx ?? jpyRate())}）</span><b class="num">≈ $${grp(Math.round(d.fin * (num(f.fx) || jpyRate())))}</b></div>` : `<div class="lr"><span>原始股利金額</span><b class="num">${money(d.orig, { show: true })}</b></div>
         <div class="lr"><span>匯費等其他費用</span><b class="num">${money(-d.other, { show: true })}</b></div>
         <div class="lr"><span>利息</span><b class="num">${money(-d.interest, { show: true })}</b></div>
-        <div class="lr" style="border-top:1px solid var(--line);padding-top:6px"><span style="color:var(--ink);font-weight:700">最後股利金額</span><b class="num gold" style="font-size:22px;font-weight:700">${money(d.fin, { show: true })}</b></div>`}
+        <div class="lr" style="border-top:1px solid var(--line);padding-top:6px"><span style="color:var(--ink);font-weight:700">最後股利金額</span><b class="num gold" style="font-size:22px;font-weight:700">${money(d.fin, { show: true })}</b></div>${d.dprin > 0 ? `<div class="lr"><span>其中拿去還本金</span><b class="num">${money(-d.dprin, { show: true })}</b></div><div class="lr"><span>留在帳戶</span><b class="num">${money(d.fin - d.dprin, { show: true })}</b></div>` : ''}`}
         ${d.stockSh ? `<div class="lr"><span>配發股數</span><b class="num">+${grp(d.stockSh)} 股</b></div>` : ''}
         <span class="small">${d.jp ? '日股：原始股利 = 配發現金（日圓）；最後股利 = 原始 − 日本扣稅 − 其他費用，存檔時依入帳匯率換成台幣' : '原始股利金額 = 配發現金（未扣匯費）；最後股利金額 = 原始股利 − 其他費用 − 利息'}</span>
       </div>
       ${memoF('例：115 年 11 月配息')}
       <button class="btn ghost" data-a="divQuery" style="color:var(--ex);font-size:17px">查詢／試算股利</button>
       ${evNote ? `<p class="small" style="margin:0">${evNote}</p>` : ''}`;
+  } else if (t === 'ledit') {
+    const LS = loanStats(a), cur = LS.find(x => x.id === sh.loanId) || LS[0];
+    if (cur && !sh.loanId) sh.loanId = cur.id;
+    const kind = sh.lkind || (cur && cur.kind) || 'pledge';
+    body = cur ? `<div class="loan-chips">${LS.map(x => `<button type="button" class="btn small ${x.id === cur.id ? 'primary' : 'ghost'}" data-a="loanPick" data-v="${esc(x.id)}">${esc(x.name)}</button>`).join('')}</div>
+      <div class="grid2">${field('x-lname', '借款名稱', inp('x-lname', 'lname', f.lname ?? cur.name, ''))}${field('x-lrate', '年利率 %', inp('x-lrate', 'lrate', f.lrate ?? cur.rate, 'class="num" type="text" inputmode="decimal"'))}</div>
+      ${segBar(Object.entries(LOAN_KIND), kind, 'lkind')}
+      ${kind === 'credit' ? field('x-lyears', '貸款年數（算期數與月付金）', inp('x-lyears', 'lyears', f.lyears ?? (cur.years || ''), 'class="num" type="text" inputmode="decimal" placeholder="7"')) : ''}
+      <p class="small" style="margin:0">改成「信用貸款」並填年數後，還本金時會出現「本加息（月繳）」，借款頁也會顯示期數、月付金和還款明細。已記的借入、還款、利息紀錄都不會變。</p>` : '<p class="small">還沒有借款。</p>';
   } else if (t === 'lborrow' || t === 'lrepay' || t === 'lint') {
     const L = loanStats(a), isNew = t === 'lborrow' && (sh.loanId === '__new' || !L.length), cur = isNew ? null : L.find(x => x.id === sh.loanId) || L[0];
     if (cur && !sh.loanId) sh.loanId = cur.id;
@@ -1734,8 +1775,21 @@ function saveSheet() {
     const d = divForm(a0, sh);
     if (!(d.cash > 0) && !(d.stockSh > 0)) return toast('請填每股股利，或直接填配發現金／配發股數');
     const ev = sh.ev && sh.filledFor === code ? sh.ev : null;
-    if (d.cash > 0) txs.push(Object.assign({ id: uid(), type: 'cash', code, shares: d.held, perShare: d.per || undefined, gross: d.cash, other: d.other, amount: d.cash - d.other - d.wtax, interest: d.interest, wtax: d.jp ? d.wtax : undefined, fx: d.jp ? (num(f.fx) || jpyRate()) : undefined, ev: ev ? ev.id : undefined }, base));
+    const LT = LOAN_PLUS && sh.itr ? loanTranches(a0, sh.pairOf).find(x => x.id === sh.itr) : null;
+    if (LT && d.dprin > LT.bal) return toast(`本金 ${money(d.dprin, { show: true })} 超過這筆借款剩下的 ${money(LT.bal, { show: true })}`);
+    if (LT && d.dprin > 0 && !(d.cash > 0)) return toast('沒有現金股利，不能用股利還本金');
+    const pid = LT && d.dprin > 0 ? uid() : undefined;
+    if (d.cash > 0) txs.push(Object.assign({ id: uid(), type: 'cash', code, shares: d.held, perShare: d.per || undefined, gross: d.cash, other: d.other, amount: d.cash - d.other - d.wtax, interest: d.interest, wtax: d.jp ? d.wtax : undefined, fx: d.jp ? (num(f.fx) || jpyRate()) : undefined, ev: ev ? ev.id : undefined, iloan: LT ? LT.loanId : undefined, itr: LT ? LT.id : undefined, pair: pid }, base));
+    if (pid) txs.push(Object.assign({ id: uid(), type: 'lrepay', loan: LT.loanId, tr: LT.id, amount: d.dprin, src: 'div', pair: pid }, base, { memo: code + ' 股利還本金' }));
     if (d.stockSh > 0) txs.push(Object.assign({ id: uid(), type: 'stock', code, shares: d.stockSh, perShare: d.perStock || undefined, ev: ev ? ev.id : undefined }, base));
+  } else if (t === 'ledit') {
+    const L = (a0.loans || []).find(x => x.id === sh.loanId) || (a0.loans || [])[0];
+    if (!L) return toast('還沒有借款');
+    const name = String(f.lname ?? L.name).trim(), rate = num(f.lrate ?? L.rate), kind = sh.lkind || L.kind || 'pledge', years = num(f.lyears ?? (L.years || 0));
+    if (!name) return toast('請填借款名稱');
+    if (kind === 'credit' && !(years > 0)) return toast('信用貸款請填貸款年數');
+    Object.assign(L, { name, rate, kind, years: kind === 'credit' ? years : undefined }); if (L.years === undefined) delete L.years;
+    V.sheet = null; persist(); render(); toast('已更新「' + name + '」的設定'); return;
   } else if (t === 'lborrow' || t === 'lrepay' || t === 'lint') {
     a0.loans = a0.loans || [];
     let L = sh.loanId === '__new' ? null : a0.loans.find(x => x.id === sh.loanId) || (t !== 'lborrow' ? a0.loans[0] : null);
@@ -1800,7 +1854,7 @@ function saveSheet() {
   if (sh.editId) {
     const src = S.accounts.find(x => x.id === sh.editAcc);
     if (src) src.txns = src.txns.filter(x => x.id !== sh.editId && !(sh.pairOf && x.pair === sh.pairOf));
-    if (!txs[0].pair) txs[0].id = sh.editId;
+    if (!txs[0].pair || txs[0].type === 'cash') txs[0].id = sh.editId;
     if (sh.keepEv && t === 'div') txs.forEach(x => { if (!x.ev) x.ev = sh.keepEv; });
     a.txns.push(...txs);
     V.sheet = null; persist(); render(); toast('已修改這筆紀錄'); return;
@@ -1823,6 +1877,7 @@ document.addEventListener('click', e => {
     case 'loanAct': case 'loanRepay': openSheet('lrepay'); V.sheet.loanId = v; { const last = sortTx(acc().txns.filter(t => t.type === 'lrepay' && t.src)).pop(); V.sheet.lsrc = last ? last.src : 'dca'; } V.sheet.trId = el.dataset.tr || null; render(); return;
     case 'trPick': V.sheet.trId = v; delete V.sheet.f.lamt; break;
     case 'loanInt': openSheet('lint'); render(); return;
+    case 'loanSet': openSheet('ledit'); render(); return;
     case 'heroView': V.heroView = v; try { localStorage.setItem('wwc-hero', v); } catch (x) {} break;
     case 'tgtSort': { const o = ['', 'desc', 'asc']; S.settings.tgtSort = o[(o.indexOf(S.settings.tgtSort || '') + 1) % 3]; V.tgtIdx = 0; persist(); break; }
     case 'trackDel': S.settings.track = (S.settings.track || []).filter(c => c !== v); persist(); break;
@@ -1950,6 +2005,7 @@ document.addEventListener('click', e => {
     case 'loanPick': V.sheet.loanId = v; V.sheet.trId = null; ['lname', 'lrate', 'lyears', 'lamt'].forEach(k => delete V.sheet.f[k]); V.sheet.lkind = null; break;
     case 'lkind': V.sheet.lkind = v; break;
     case 'lsrc': V.sheet.lsrc = v; break;
+    case 'iloanPick': { const x = v ? loanTranches(sheetAcc(), V.sheet.pairOf).find(y => y.id === v) : null; V.sheet.itr = x ? x.id : null; V.sheet.iloan = x ? x.loanId : null; delete V.sheet.f.dprin; break; }
     case 'lmode': V.sheet.lmode = v; delete V.sheet.f.lamt; delete V.sheet.f.lpint; break;
     case 'save': saveSheet(); return;
     case 'planM': V.plan.m = +v; break;
@@ -1973,7 +2029,7 @@ document.addEventListener('input', e => {
     else if (k === 'rate') { sh.rate = num(el.value); sh.feeTouched = false; refreshSheetTotals(); return; }
     else if (k === 'date') { sh.date = el.value; if (sh.type === 'div') refreshSheetTotals(); }
     else { sh.f[k] = el.value; if (k === 'fee') sh.feeTouched = true; if (k === 'tax') sh.taxTouched = true; if (k === 'cash') sh.cashTouched = el.value !== ''; if (k === 'stockSh') sh.sshTouched = el.value !== ''; if (k === 'other') sh.otherTouched = el.value !== ''; if (k === 'wtax') sh.wtaxTouched = el.value !== ''; }
-    if (['qty', 'price', 'fee', 'tax', 'per', 'perStock', 'held', 'shares', 'cash', 'stockSh', 'other', 'interest', 'wtax', 'fx', 'fqty', 'fxrate', 'lamt', 'lpint'].includes(k)) { refreshSheetTotals(el); }
+    if (['qty', 'price', 'fee', 'tax', 'per', 'perStock', 'held', 'shares', 'cash', 'stockSh', 'other', 'interest', 'wtax', 'fx', 'fqty', 'fxrate', 'lamt', 'lpint', 'dprin'].includes(k)) { refreshSheetTotals(el); }
   }
 });
 document.addEventListener('change', e => {
