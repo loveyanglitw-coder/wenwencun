@@ -1676,8 +1676,8 @@ function renderSheetInner(only) {
       <button class="btn ghost" data-a="divQuery" style="color:var(--ex);font-size:17px">查詢／試算股利</button>
       ${evNote ? `<p class="small" style="margin:0">${evNote}</p>` : ''}`;
   } else if (t === 'ledit') {
-    const LS = loanStats(a), cur = LS.find(x => x.id === sh.loanId) || LS[0];
-    if (cur && !sh.loanId) sh.loanId = cur.id;
+    const LS = loanStats(a).filter(x => x.bal > 0 || x.id === sh.loanId), cur = LS.find(x => x.id === sh.loanId) || LS[0]; // 只列還有餘額的借款
+    if (cur && sh.loanId !== cur.id) sh.loanId = cur.id; // 原本選的借款已還清或刪除時，改選清單第一筆
     const kind = sh.lkind || (cur && cur.kind) || 'pledge';
     body = cur ? `<div class="loan-chips">${LS.map(x => `<button type="button" class="btn small ${x.id === cur.id ? 'primary' : 'ghost'}" data-a="loanPick" data-v="${esc(x.id)}">${esc(x.name)}</button>`).join('')}</div>
       <div class="grid2">${field('x-lname', '借款名稱', inp('x-lname', 'lname', f.lname ?? cur.name, ''))}${field('x-lrate', '年利率 %', inp('x-lrate', 'lrate', f.lrate ?? cur.rate, 'class="num" type="text" inputmode="decimal"'))}</div>
@@ -1685,8 +1685,9 @@ function renderSheetInner(only) {
       ${kind === 'credit' ? field('x-lyears', '貸款年數（算期數與月付金）', inp('x-lyears', 'lyears', f.lyears ?? (cur.years || ''), 'class="num" type="text" inputmode="decimal" placeholder="7"')) : ''}
       <p class="small" style="margin:0">改成「信用貸款」並填年數後，還本金時會出現「本加息（月繳）」，借款頁也會顯示期數、月付金和還款明細。已記的借入、還款、利息紀錄都不會變。</p>` : '<p class="small">還沒有借款。</p>';
   } else if (t === 'lborrow' || t === 'lrepay' || t === 'lint') {
-    const L = loanStats(a), isNew = t === 'lborrow' && (sh.loanId === '__new' || !L.length), cur = isNew ? null : L.find(x => x.id === sh.loanId) || L[0];
-    if (cur && !sh.loanId) sh.loanId = cur.id;
+    // 只列還有餘額的借款（已還清、已刪除的不列；修改舊紀錄時保留原本那筆）
+    const L = loanStats(a).filter(x => x.bal > 0 || (sh.editId && x.id === sh.loanId)), isNew = t === 'lborrow' && (sh.loanId === '__new' || !L.length), cur = isNew ? null : L.find(x => x.id === sh.loanId) || L[0];
+    if (cur && sh.loanId !== cur.id) sh.loanId = cur.id; // 原本選的借款已還清或刪除時，改選清單第一筆
     const kind = sh.lkind || (cur && cur.kind) || 'pledge';
     const trs = cur ? cur.tranches.filter(x => !x.paidOff || x.id === sh.trId) : [];
     if (t === 'lrepay' && trs.length && !trs.some(x => x.id === sh.trId)) sh.trId = trs[0].id;
