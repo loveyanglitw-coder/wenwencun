@@ -348,7 +348,7 @@ function fxTx(t) {
 }
 // ---- 借款：帳戶 loans:[{id,name,kind:'pledge'|'credit',rate,years,start}]；交易 lborrow 借入／lrepay 還本金；付利息記成 type 'loan' 並帶 loan id ----
 const LOAN_ON = true; // 借款功能：個人版、公開版都開放
-const LOAN_PLUS = window.APP_EDITION === 'personal'; // 股利利息指定借款、信貸期數／明細、借款設定：先只開個人版
+const LOAN_PLUS = true; // 股利利息指定借款、信貸期數／明細、借款設定：個人版、公開版都開放
 const monDiff = (d1, d2) => { const [y1, m1, a1] = d1.split('-').map(Number), [y2, m2, a2] = d2.split('-').map(Number); return Math.max(0, (y2 - y1) * 12 + (m2 - m1) - (a2 < a1 ? 1 : 0)); };
 const addYM = (d, n) => { let [y, m] = d.split('-').map(Number); m += n; y += Math.floor((m - 1) / 12); m = ((m - 1) % 12 + 12) % 12 + 1; return y + '-' + String(m).padStart(2, '0'); };
 const LOAN_KIND = { pledge: '股票質押', credit: '信用貸款', other: '其他借款' };
@@ -1653,12 +1653,12 @@ function renderSheetInner(only) {
         ${field('x-cash', '配發現金' + autoTag(sh.cashTouched, 'cash'), inp('x-cash', 'cash', d.cash || '', 'class="bignum" type="text" inputmode="numeric" placeholder="0"'), 'focus')}
         ${field('x-ssh', '配發股數' + autoTag(sh.sshTouched, 'ssh'), inp('x-ssh', 'stockSh', d.stockSh || '', 'class="bignum" type="text" inputmode="numeric" placeholder="0"'))}
         ${field('x-other', (d.jp ? '其他費用（券商手續費等，日圓）' : '其他費用（匯費、補充保費）') + autoTag(sh.otherTouched, 'other'), inp('x-other', 'other', d.other || '', 'class="num" type="text" inputmode="numeric" placeholder="0"'))}
+        ${LOAN_PLUS && !d.jp && (a.loans || []).length ? (() => { const TR = loanTranches(a, sh.pairOf).filter(x => !x.paidOff || x.id === sh.itr); return field('x-iloan', '利息付給哪筆借款', `<select id="x-iloan" data-s="iloan"><option value="">不指定</option>${TR.map(x => `<option value="${esc(x.id)}" ${x.id === sh.itr ? 'selected' : ''}>${esc(x.name)}${TR.filter(y => y.loanId === x.loanId).length > 1 ? '・' + roc(x.date) : ''}</option>`).join('')}</select>`); })() : ''}
         ${d.jp ? field('x-wtax', `日本扣稅（${grp(JP_TAX * 100, 3)}%）` + autoTag(sh.wtaxTouched, 'wtax'), inp('x-wtax', 'wtax', d.wtax || '', 'class="num" type="text" inputmode="numeric" placeholder="0"')) : ''}
       </div>
-      ${LOAN_PLUS && !d.jp && (a.loans || []).length ? (() => { const TR = loanTranches(a, sh.pairOf).filter(x => !x.paidOff || x.id === sh.itr), cur = TR.find(x => x.id === sh.itr); return `<div class="card pad" style="display:flex;flex-direction:column;gap:8px;background:var(--bg)"><span class="k" style="font-weight:600">這筆利息付給哪一筆借款？</span>
-        <div class="loan-chips"><button type="button" class="btn small ${sh.iloan ? 'ghost' : 'primary'}" data-a="iloanPick" data-v="">不指定</button>${TR.map(x => `<button type="button" class="btn small ${x.id === sh.itr ? 'primary' : 'ghost'}" data-a="iloanPick" data-v="${esc(x.id)}">${esc(x.name)}${TR.filter(y => y.loanId === x.loanId).length > 1 ? '・' + roc(x.date) : ''}</button>`).join('')}</div>
-        ${cur ? `<div class="grid2">${field('x-dprin', '同時用這筆股利還本金' + (cur.kind === 'credit' && cur.pmt ? `<span class="small">　月付 ${money(cur.pmt, { show: true })}</span>` : ''), inp('x-dprin', 'dprin', f.dprin ?? '', `class="num" type="text" inputmode="numeric" placeholder="${cur.kind === 'credit' && cur.pmt ? Math.max(0, Math.min(cur.bal, cur.pmt - cur.monthInt)) : 0}"`))}<div class="field"><span class="k">${esc(cur.name)}</span><span class="small num" style="display:block;padding-top:6px">餘額 ${money(cur.bal, { show: true })}・本月利息約 ${money(cur.monthInt, { show: true })}</span></div></div>
-        <p class="small" style="margin:0">利息填在上面的「利息」欄；要連本金一起還（本＋息）就在這裡填本金，會在借款頁記一筆「還本金・股利」。<b>借款頁就不要再記同一筆</b>，不然會重複。</p>` : ''}</div>`; })() : ''}
+      ${LOAN_PLUS && !d.jp && sh.itr ? (() => { const cur = loanTranches(a, sh.pairOf).find(x => x.id === sh.itr); return cur ? `<div class="card pad" style="display:flex;flex-direction:column;gap:8px;background:var(--bg)">
+        <div class="grid2">${field('x-dprin', '同時用這筆股利還本金' + (cur.kind === 'credit' && cur.pmt ? `<span class="small">　月付 ${money(cur.pmt, { show: true })}</span>` : ''), inp('x-dprin', 'dprin', f.dprin ?? '', `class="num" type="text" inputmode="numeric" placeholder="${cur.kind === 'credit' && cur.pmt ? Math.max(0, Math.min(cur.bal, cur.pmt - cur.monthInt)) : 0}"`))}<div class="field"><span class="k">${esc(cur.name)}</span><span class="small num" style="display:block;padding-top:6px">餘額 ${money(cur.bal, { show: true })}・本月利息約 ${money(cur.monthInt, { show: true })}</span></div></div>
+        <p class="small" style="margin:0">利息填在上面的「利息」欄；要連本金一起還（本＋息）就在這裡填本金，會在借款頁記一筆「還本金・股利」。<b>借款頁就不要再記同一筆</b>，不然會重複。</p></div>` : ''; })() : ''}
       <p class="small" style="margin:0">庫存依除權息日前一天的持股自動帶入。配發現金 = 庫存 × 每股現金股利；配發股數 = 庫存 × 每股股票股利 ÷ 10。標「自動計算」的欄位也可以直接改成實際金額。</p>
       <div class="card" data-live="sum" style="background:var(--gold-soft);padding:12px 14px;display:flex;flex-direction:column;gap:6px">
         ${d.jp ? `<div class="lr"><span>原始股利金額</span><b class="num">¥${grp(d.orig)}</b></div>
@@ -2026,6 +2026,7 @@ document.addEventListener('input', e => {
     if (k === 'code') { sh.code = el.value.trim().toUpperCase(); if (!sh.nameTouched) { delete sh.f.name; const n = $('#x-name'); if (n) n.value = stockName(sh.code); } showSugg(el.value); }
     else if (k === 'name') { sh.f.name = el.value; sh.nameTouched = el.value.trim() !== ''; }
     else if (k === 'acc') { sh.accId = el.value; renderSheet(); return; }
+    else if (k === 'iloan') { const x = el.value ? loanTranches(sheetAcc(), sh.pairOf).find(y => y.id === el.value) : null; sh.itr = x ? x.id : null; sh.iloan = x ? x.loanId : null; delete sh.f.dprin; renderSheet(); return; }
     else if (k === 'rate') { sh.rate = num(el.value); sh.feeTouched = false; refreshSheetTotals(); return; }
     else if (k === 'date') { sh.date = el.value; if (sh.type === 'div') refreshSheetTotals(); }
     else { sh.f[k] = el.value; if (k === 'fee') sh.feeTouched = true; if (k === 'tax') sh.taxTouched = true; if (k === 'cash') sh.cashTouched = el.value !== ''; if (k === 'stockSh') sh.sshTouched = el.value !== ''; if (k === 'other') sh.otherTouched = el.value !== ''; if (k === 'wtax') sh.wtaxTouched = el.value !== ''; }
