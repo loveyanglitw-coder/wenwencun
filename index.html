@@ -1146,7 +1146,7 @@ function pageLedger(a, m) {
     sum = L('投資成本', money(m.realCost)) + L(dm ? '實收（含股利）' : '實收（未含股利）', money(tot, { plus: true }), cls(tot), 'center') + L('報酬率', arrow(tot) + pct(m.realCost ? tot / m.realCost : 0), cls(tot), 'right');
     body = `<div class="seg pl-seg" role="group" aria-label="實現損益計算方式"><button data-a="realMode" data-v="raw" aria-pressed="${!dm}">未含股利</button><button data-a="realMode" data-v="div" aria-pressed="${dm}">含股利</button></div>` + (dm && m.realDiv ? `<div class="small" style="padding:0 4px">價差 ${money(m.real, { plus: true })} ＋ 持有期間股利 ${money(m.realDiv)}</div>` : '') +
       (m.realList.length ? `<div class="hold-list">${m.realList.slice().sort((x, y) => (y.last || '').localeCompare(x.last || '')).map(r => { const v = rv(r); return `
-    <button class="hold-card rowbtn ${v > 0 ? 'up' : v < 0 ? 'down' : ''}" data-a="${isFX(r.code) ? 'ledger' : 'stock'}" data-v="${isFX(r.code) ? 'cash' : esc(r.code)}">
+    <button class="hold-card rowbtn ${v > 0 ? 'up' : v < 0 ? 'down' : ''}" data-a="${isFX(r.code) ? 'fxpage' : 'stock'}" data-v="${esc(r.code)}">
       <span class="hold-head">
         <span class="hold-title"><span class="hold-code num">${esc(r.code)}</span><span class="hold-name" style="flex:0 1 auto">${esc(stockName(r.code))}</span>${jpTag(r.code)}${isFX(r.code) ? '<span class="tag fx-tag">外幣</span>' : ''}</span>
         <span class="hold-price"><span class="s">賣出日</span><b class="num" style="font-size:14px">${roc(r.last)}</b><span class="s num">${isFX(r.code) ? `賣出匯率 ${fxRateTxt(r.code, r.sellAmt / r.qty)}／成本 ${fxRateTxt(r.code, r.cost / r.qty)}` : `${isJP(r.code) ? '台幣計' : ''}現賣均 ${grp(r.sellAmt / r.qty, 2)}／成本均 ${grp(r.cost / r.qty, 2)}`}</span></span>
