@@ -1467,7 +1467,7 @@ const MANUAL = [
     ['資金：存入／出金', '錢轉進或轉出證券戶時記。存入會增加帳戶餘額和投資總額。'],
     ['股票交易：買進／賣出', '輸入代號、張數或股數、成交價，手續費和證交稅會依帳戶的折扣自動算，也可以自己改成券商實際金額。同一天的當沖，App 會先算買進再算賣出。'],
     ['股利', '選股票和除權息日期，App 會依當天前一天的庫存自動帶入股數、配發現金、匯費與二代健保。「利息」欄只在股利有被扣借款利息時才填。'],
-    ['外幣：買進／賣出', '用台幣換外幣（買進）或把外幣換回台幣（賣出），填成交匯率與手續費。'],
+    ['外幣：買進／賣出', '用台幣換外幣（買進）或把外幣換回台幣（賣出），填成交匯率與手續費。外幣金額、匯率、台幣金額填好任兩個，第三個會自動算出來（會改最久沒動的那一個），例如只知道花了多少台幣、買到多少美元，就能反算匯率。'],
     ['外幣：存入', '外幣從外面進帳（例如領日幣薪水）時用。不扣台幣餘額，依入帳匯率換算算進投資總額，之後賣出就能算出真正的匯差。'],
     ['外幣：利息', '外幣定存利息，以零成本加進持有的外幣。'],
     ['借款：借入／還本金／付利息', '借入會撥進帳戶餘額。還本金可以指定還哪一筆，並選這次用什麼還：股利（從帳戶餘額扣）、定期定額或其他（不扣帳戶餘額、算進投資總額）。'],
@@ -1577,7 +1577,7 @@ function openEdit(id) {
     sh.type = 'div'; sh.filledFor = t.code; if (t.shares) sh.f.held = String(t.shares);
     if (t.type === 'cash') { sh.f.per = t.perShare != null ? String(t.perShare) : ''; sh.f.perStock = ''; sh.cashTouched = true; sh.f.cash = String(origOf(t)); sh.otherTouched = true; sh.f.other = String(t.other || 0); sh.f.interest = t.interest ? String(t.interest) : ''; if (t.iloan) { sh.iloan = t.iloan; sh.itr = t.itr || null; } if (t.pair) { sh.pairOf = t.pair; const q = a.txns.find(y => y.pair === t.pair && y.type === 'lrepay'); if (q) sh.f.dprin = String(q.amount); } if (isJP(t.code)) { sh.wtaxTouched = true; sh.f.wtax = String(t.wtax || 0); if (t.fx) sh.f.fx = String(t.fx); } }
     else { delete sh.f.held; sh.f.per = ''; sh.f.perStock = t.perShare != null ? String(t.perShare) : ''; sh.sshTouched = true; sh.f.stockSh = String(t.shares); sh.cashTouched = true; sh.f.cash = ''; }
-  } else if (t.type.startsWith('fx')) { sh.cur = t.cur; sh.f.fqty = String(t.qty); if (t.rate) sh.f.fxrate = String(t.rate); if (t.fee) sh.f.fee = String(t.fee); }
+  } else if (t.type.startsWith('fx')) { sh.cur = t.cur; sh.fxLast = ['fxrate', 'fqty']; sh.f.fqty = String(t.qty); if (t.rate) sh.f.fxrate = String(t.rate); if (t.fee) sh.f.fee = String(t.fee); }
   else if (t.loan && LOAN_ON && t.pair) { const both = a.txns.filter(x => x.pair === t.pair), r = both.find(x => x.type === 'lrepay'), i = both.find(x => x.type === 'loan'); sh.type = 'lrepay'; sh.lmode = 'pi'; sh.pairOf = t.pair; sh.editId = t.pair; sh.loanId = t.loan; sh.trId = (r && r.tr) || null; sh.lsrc = t.src || null; sh.f.lamt = String((r ? r.amount : 0) + (i ? i.amount : 0)); sh.f.lpint = String(i ? i.amount : 0); }
   else if (t.loan && LOAN_ON) { sh.type = t.type === 'loan' ? 'lint' : t.type; sh.loanId = t.loan; sh.trId = t.tr || null; sh.lsrc = t.src || null; sh.f.lamt = String(t.amount); }
   else sh.f.amount = String(t.amount);
@@ -1718,12 +1718,19 @@ function renderSheetInner(only) {
       <div class="card pad" data-live="lnet" style="background:var(--bg);display:flex;justify-content:space-between;align-items:center;gap:8px"><span class="k">${t === 'lborrow' ? '撥入帳戶餘額' : pi ? (ext ? `不扣帳戶餘額・算進投資總額<br><span class="small">借款餘額 −$${grp(pPrin)}・利息成本 +$${grp(pInt)}</span>` : `從帳戶餘額扣除<br><span class="small">借款餘額 −$${grp(pPrin)}・利息成本 +$${grp(pInt)}</span>`) : t === 'lrepay' ? (ext ? '不扣帳戶餘額・算進投資總額' : '從帳戶餘額扣除・借款餘額減少') : '從帳戶餘額扣除・計入利息成本'}</span><b class="num ${t === 'lborrow' ? 'goldc' : ''}" style="font-size:20px">${t === 'lborrow' ? '+' : t === 'lrepay' && ext ? '' : '−'}$${grp(amt)}</b></div>
       ${memoF()}`;
   } else if (t.startsWith('fx')) {
-    const cur = sh.cur || 'USD', q = num(f.fqty), r = f.fxrate != null && f.fxrate !== '' ? num(f.fxrate) : fxRate(cur), fee = num(f.fee);
+    const cur = sh.cur || 'USD', fee = num(f.fee);
+    let q = num(f.fqty), r = f.fxrate != null && f.fxrate !== '' ? num(f.fxrate) : num(fxRateTxt(cur, fxRate(cur)).replace(/,/g, '')), tw = num(f.ftwd); // 預設匯率用畫面上顯示的那個（四捨五入後），存檔也是這個
+    // 三角換算：外幣金額、匯率、台幣金額，填好其中兩個就自動算第三個（算最久沒動的那一個）
+    const tri = t !== 'fxint', last2 = (sh.fxLast || ['fxrate']).slice(-2), calc = tri ? (last2.length < 2 ? 'ftwd' : ['fqty', 'fxrate', 'ftwd'].find(k => !last2.includes(k))) : null;
+    if (calc === 'ftwd') { tw = q * r; f.ftwd = q > 0 && r > 0 ? String(Math.round(tw)) : ''; }
+    else if (calc === 'fqty') { q = r > 0 ? tw / r : 0; f.fqty = q > 0 ? String(+q.toFixed(cur === 'JPY' ? 0 : 2)) : ''; q = num(f.fqty); }
+    else if (calc === 'fxrate') { if (q > 0 && tw > 0) { r = +(tw / q).toFixed(4); f.fxrate = String(r); } }
     const held = (compute(a).holds.find(h => h.code === cur) || {}).shares || 0;
     const net = t === 'fxbuy' ? -(q * r + fee) : t === 'fxsell' ? q * r - fee : t === 'fxin' ? q * r : 0;
     body = `${segBar(Object.entries(FX_CURS).map(([c, [n]]) => [c, n + ' ' + c]), cur, 'fxcur')}
       <div class="grid2">${field('x-fqty', `${t === 'fxint' ? '利息' : '金額'}（${FX_CURS[cur][0]}）`, inp('x-fqty', 'fqty', f.fqty, 'class="bignum" type="text" inputmode="decimal" placeholder="0"'), 'focus')}${dateF()}</div>
       ${t === 'fxint' ? '' : t === 'fxin' ? field('x-fxrate', '入帳匯率（1 ' + FX_CURS[cur][0] + '＝台幣，當作成本）', inp('x-fxrate', 'fxrate', f.fxrate ?? fxRateTxt(cur, fxRate(cur)).replace(/,/g, ''), 'class="num" type="text" inputmode="decimal"')) : `<div class="grid2">${field('x-fxrate', '成交匯率（1 ' + FX_CURS[cur][0] + '＝台幣）', inp('x-fxrate', 'fxrate', f.fxrate ?? fxRateTxt(cur, fxRate(cur)).replace(/,/g, ''), 'class="num" type="text" inputmode="decimal"'))}${field('x-fee', '手續費（台幣）', inp('x-fee', 'fee', f.fee, 'class="num" type="text" inputmode="numeric" placeholder="0"'))}</div>`}
+      ${tri ? field('x-ftwd', t === 'fxin' ? '換算台幣金額（＝外幣 × 匯率）' : '台幣金額（＝外幣 × 匯率，不含手續費）', inp('x-ftwd', 'ftwd', f.ftwd, 'class="num" type="text" inputmode="numeric" placeholder="0"')) + `<p class="small" style="margin:-4px 0 0">外幣金額、匯率、台幣金額填好任兩個，第三個會自動算出來。</p>` : ''}
       <div class="card pad" data-live="fxnet" style="background:var(--bg);display:flex;justify-content:space-between;align-items:center;gap:8px">${t === 'fxint' ? `<span class="small">利息會加進持有的${FX_CURS[cur][0]}，以零成本計入</span><b class="num">+${fxAmt(cur, q)}</b>` : t === 'fxin' ? `<span class="k">不扣台幣餘額・換算台幣算進投資總額<br><span class="small">${FX_CURS[cur][0]} +${fxAmt(cur, q)}</span></span><b class="num" style="font-size:22px">≈$${grp(Math.round(net))}</b>` : `<span class="k">${t === 'fxbuy' ? '從台幣餘額扣除' : '存回台幣餘額'}</span><b class="num ${net < 0 ? '' : 'up'}" style="font-size:22px">${net < 0 ? '−' : '+'}$${grp(Math.abs(Math.round(net)))}</b>`}</div>
       <p class="small" style="margin:0">目前持有 ${fxAmt(cur, held)}・今日匯率 ${fxRateTxt(cur, fxRate(cur))}（${esc((MARKET && MARKET.fx && MARKET.fx.src) || '每日更新')}）。匯率可改成銀行實際成交的匯率。</p>
       ${memoF(t === 'fxint' ? '例：美元定存 11 月利息' : t === 'fxin' ? '例：11 月日幣薪水' : '')}`;
@@ -2007,7 +2014,7 @@ document.addEventListener('click', e => {
     case 'sgroup': V.sheet.cashTouched = V.sheet.sshTouched = V.sheet.otherTouched = false; V.sheet.ev = null; V.sheet.filledFor = null; V.sheet.type = GROUPS[v][1][0]; V.sheet.f = {}; V.sheet.feeTouched = V.sheet.taxTouched = false; break;
     case 'stype': V.sheet.ev = null; V.sheet.filledFor = null; V.sheet.type = v; V.sheet.f = {}; V.sheet.feeTouched = V.sheet.taxTouched = false; break;
     case 'unit': V.sheet.unit = v; break;
-    case 'fxcur': V.sheet.cur = v; delete V.sheet.f.fxrate; break;
+    case 'fxcur': V.sheet.cur = v; delete V.sheet.f.fxrate; delete V.sheet.f.ftwd; V.sheet.fxLast = V.sheet.f.fqty ? ['fxrate', 'fqty'] : ['fxrate']; break; // 換幣別：匯率改成新幣別的今日匯率，台幣金額重算
     case 'loanPick': V.sheet.loanId = v; V.sheet.trId = null; ['lname', 'lrate', 'lyears', 'lamt'].forEach(k => delete V.sheet.f[k]); V.sheet.lkind = null; break;
     case 'lkind': V.sheet.lkind = v; break;
     case 'lsrc': V.sheet.lsrc = v; break;
@@ -2035,8 +2042,8 @@ document.addEventListener('input', e => {
     else if (k === 'iloan') { const x = el.value ? loanTranches(sheetAcc(), sh.pairOf).find(y => y.id === el.value) : null; sh.itr = x ? x.id : null; sh.iloan = x ? x.loanId : null; delete sh.f.dprin; renderSheet(); return; }
     else if (k === 'rate') { sh.rate = num(el.value); sh.feeTouched = false; refreshSheetTotals(); return; }
     else if (k === 'date') { sh.date = el.value; if (sh.type === 'div') refreshSheetTotals(); }
-    else { sh.f[k] = el.value; if (k === 'fee') sh.feeTouched = true; if (k === 'tax') sh.taxTouched = true; if (k === 'cash') sh.cashTouched = el.value !== ''; if (k === 'stockSh') sh.sshTouched = el.value !== ''; if (k === 'other') sh.otherTouched = el.value !== ''; if (k === 'wtax') sh.wtaxTouched = el.value !== ''; }
-    if (['qty', 'price', 'fee', 'tax', 'per', 'perStock', 'held', 'shares', 'cash', 'stockSh', 'other', 'interest', 'wtax', 'fx', 'fqty', 'fxrate', 'lamt', 'lpint', 'dprin'].includes(k)) { refreshSheetTotals(el); }
+    else { sh.f[k] = el.value; if (['fqty', 'fxrate', 'ftwd'].includes(k)) sh.fxLast = (sh.fxLast || ['fxrate']).filter(x => x !== k).concat(k); if (k === 'fee') sh.feeTouched = true; if (k === 'tax') sh.taxTouched = true; if (k === 'cash') sh.cashTouched = el.value !== ''; if (k === 'stockSh') sh.sshTouched = el.value !== ''; if (k === 'other') sh.otherTouched = el.value !== ''; if (k === 'wtax') sh.wtaxTouched = el.value !== ''; }
+    if (['qty', 'price', 'fee', 'tax', 'per', 'perStock', 'held', 'shares', 'cash', 'stockSh', 'other', 'interest', 'wtax', 'fx', 'fqty', 'fxrate', 'ftwd', 'lamt', 'lpint', 'dprin'].includes(k)) { refreshSheetTotals(el); }
   }
 });
 document.addEventListener('change', e => {
