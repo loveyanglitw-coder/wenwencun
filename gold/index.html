@@ -735,7 +735,12 @@ function loginError(e) {
   return m[e && e.code] || ('登入失敗：' + ((e && (e.code || e.message)) || '未知錯誤'));
 }
 // 舊版（Claude 雲端頁）的資料庫寫法 db.collection(x) / db.doc('config/settings') 對應到 gold/{uid}/x
-function userDb(root) { return { collection: n => root.collection(n), doc: p => { const [c, d] = p.split('/'); return root.collection(c).doc(d); } }; }
+// Firestore 不接受「陣列裡再放陣列」（舊版大量匯入的 rows、期貨對帳單的 pairs 都是），這種欄位存成 JSON 文字，讀回來再還原
+const nestedArr = (v, inArr) => Array.isArray(v) ? (inArr || v.some(x => nestedArr(x, true))) : (v && typeof v === 'object' ? Object.values(v).some(x => nestedArr(x, false)) : false);
+function encDoc(d) { const o = {}, j = []; for (const [k, v] of Object.entries(d || {})) { if (v === undefined) continue; if (nestedArr(v, false)) { o[k] = JSON.stringify(v); j.push(k); } else o[k] = v; } if (j.length) o._json = j; return o; }
+function decDoc(d) { const o = JSON.parse(JSON.stringify(d || {})); (o._json || []).forEach(k => { try { o[k] = JSON.parse(o[k]); } catch (e) {} }); delete o._json; return o; }
+function wrapRef(ref) { return { set: d => ref.set(encDoc(JSON.parse(JSON.stringify(d)))), delete: () => ref.delete(), onSnapshot: (...a) => ref.onSnapshot(...a) }; }
+function userDb(root) { return { collection: n => { const c = root.collection(n); return { doc: id => wrapRef(c.doc(id)), onSnapshot: (...a) => c.onSnapshot(...a) }; }, doc: p => { const [c, d] = p.split('/'); return wrapRef(root.collection(c).doc(d)); } }; }
 function startUser(user) {
   FB.unsubs.forEach(u => { try { u(); } catch (e) {} }); FB.unsubs = [];
   CLOUD.ready = false; CLOUD.db = null; CLOUD.rawT = null; CLOUD.rawF = null;
@@ -750,13 +755,13 @@ function startUser(user) {
   const timer = setTimeout(() => { if (!CLOUD.ready) setCloud('error'); }, 10000);
   let firstT = true, firstS = true, firstF = true;
   FB.unsubs.push(db.doc('config/settings').onSnapshot(snap => {
-    if (snap.exists && !snap.metadata.hasPendingWrites) { S.settings = normSettings(snap.data()); cacheLocal(); softRender(); }
+    if (snap.exists && !snap.metadata.hasPendingWrites) { S.settings = normSettings(decDoc(snap.data())); cacheLocal(); softRender(); }
     else if (!snap.exists && firstS && !snap.metadata.fromCache) db.doc('config/settings').set(JSON.parse(JSON.stringify(S.settings))).catch(() => {});
     if (!snap.metadata.fromCache) firstS = false;
   }, () => setCloud('error')));
   FB.unsubs.push(db.collection('trades').onSnapshot({ includeMetadataChanges: true }, snap => {
     if (snap.metadata.fromCache && firstT) return;
-    CLOUD.rawT = snap.docs.map(d => JSON.parse(JSON.stringify(d.data())));
+    CLOUD.rawT = snap.docs.map(d => decDoc(d.data()));
     const remote = expandRemote(CLOUD.rawT);
     if (firstT) { firstT = false; clearTimeout(timer); CLOUD.ready = true; }
     S.trades = remote; cacheLocal(); if (CLOUD.mode !== 'saving') setCloud('synced'); softRender();
@@ -764,7 +769,7 @@ function startUser(user) {
   FB.unsubs.push(db.collection('futs').onSnapshot({ includeMetadataChanges: true }, snap => {
     if (snap.metadata.fromCache && firstF) return;
     firstF = false;
-    CLOUD.rawF = snap.docs.map(d => JSON.parse(JSON.stringify(d.data())));
+    CLOUD.rawF = snap.docs.map(d => decDoc(d.data()));
     S.futs = expandFuts(CLOUD.rawF); cacheLocal(); softRender();
   }, () => {}));
 }
@@ -802,16 +807,16 @@ async function importBackup(txt) {
   if (!CLOUD.db) return bm('<div class="banner warn">請先登入</div>');
   if (CLOUD.err === 'permission-denied') return bm('<div class="banner warn">雲端拒絕存取：請到 Firebase 主控台確認 Firestore 規則已加入黃金屋（gold）那段並按「發布」</div>');
   const docs = [['trades', bak.trades], ['futs', bak.futs || []]], total = bak.trades.length + (bak.futs || []).length;
-  setCloud('saving'); let k = 0, bad = 0;
+  setCloud('saving'); let k = 0, bad = 0, firstErr = '';
   try { await CLOUD.db.doc('config/settings').set(normSettings(bak.settings)); } catch (e) { setCloud('error'); return bm(`<div class="banner warn">寫入雲端失敗（${esc((e && (e.code || e.message)) || '未知錯誤')}）${e && e.code === 'permission-denied' ? '：Firestore 規則還沒發布黃金屋那段' : ''}</div>`); }
   for (const [col, list] of docs) for (const d of list) {
     if (!d || !d.id) continue;
-    try { await CLOUD.db.collection(col).doc(String(d.id)).set(d); } catch (e) { bad++; }
+    try { await CLOUD.db.collection(col).doc(String(d.id)).set(d); } catch (e) { bad++; if (!firstErr) firstErr = (e && (e.code || e.message)) || '未知錯誤'; }
     if (++k % 5 === 0) bm(`<div class="banner info">匯入中 ${k} / ${total}…</div>`);
   }
   setCloud(bad ? 'error' : 'synced');
   toast(bad ? '匯入有部分失敗，請再匯入一次' : '完整備份匯入完成');
-  bm(bad ? `<div class="banner warn">匯入完成，但有 ${bad} 份沒寫進去，請再匯入一次（不會重複）</div>` : `<div class="banner info">匯入完成：交易 ${bak.trades.length} 份、期貨 ${(bak.futs || []).length} 份與設定（含借款、帳戶）</div>`);
+  bm(bad ? `<div class="banner warn">匯入完成，但有 ${bad} 份沒寫進去（${esc(String(firstErr).slice(0, 120))}），請把這段文字告訴我</div>` : `<div class="banner info">匯入完成：交易 ${bak.trades.length} 份、期貨 ${(bak.futs || []).length} 份與設定（含借款、帳戶）</div>`);
 }
 
 /* ================= 共用元件 ================= */
