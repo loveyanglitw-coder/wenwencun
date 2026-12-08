@@ -419,6 +419,31 @@ def fill_details(events, prices, otc_codes):
 
 # ---------------- 匯率（台灣銀行牌告，即期買入與賣出的中價） ----------------
 
+def bot_gold():
+    """台灣銀行黃金存摺牌價（每公克台幣）：本行買入／本行賣出，取每月日牌價表最新一天"""
+    rows = []
+    for back in (0, 1):  # 這個月＋上個月（月初只有一兩天時，前一天在上個月）
+        y, m = TODAY.year, TODAY.month - back
+        if m == 0:
+            y, m = y - 1, 12
+        req = urllib.request.Request(f'https://rate.bot.com.tw/gold/chart/{y}-{m:02d}/TWD', headers={**UA, 'Accept': 'text/html,*/*'})
+        with urllib.request.urlopen(req, timeout=40) as r:
+            html = r.read().decode('utf-8', 'replace')
+        text = re.sub(r'<[^>]+>', ' ', html)
+        for d, b, sl in re.findall(r'(20\d\d/\d\d/\d\d)\s+新台幣\s*\(TWD\)\s+1\s*公克\s+([\d,]+(?:\.\d+)?)\s+([\d,]+(?:\.\d+)?)', text):
+            rows.append((d.replace('/', '-'), num(b), num(sl)))
+        if len(rows) >= 2:
+            break
+    rows = sorted({r[0]: r for r in rows if r[1] and r[2]}.values(), reverse=True)
+    if not rows:
+        raise RuntimeError('台銀黃金牌價解析不到資料')
+    d, b, sl = rows[0]
+    out = {'date': d, 'buy': b, 'sell': sl, 'src': '台銀黃金存摺'}
+    if len(rows) > 1:
+        out['prev'] = rows[1][1]
+    return out
+
+
 def bot_fx():
     req = urllib.request.Request('https://rate.bot.com.tw/xrt/flcsv/0/day', headers={**UA, 'Accept': 'text/csv,*/*'})
     with urllib.request.urlopen(req, timeout=40) as r:
@@ -714,6 +739,15 @@ def main():
         say(f"匯率：1 USD = {new_fx['USD']}、1 JPY = {new_fx['JPY']} 新台幣")
     except Exception as e:  # noqa: BLE001
         say(f'匯率抓取失敗，沿用舊的：{e}')
+    gold = old.get('gold')
+    try:
+        new_gold = bot_gold()
+        if new_gold != gold:
+            price_changed = True
+        gold = new_gold
+        say(f"黃金存摺：{gold['date']} 本行買入 {gold['buy']}、本行賣出 {gold['sell']}（每公克）")
+    except Exception as e:  # noqa: BLE001
+        say(f'黃金牌價抓取失敗，沿用舊的：{e}')
     if not prices:
         say('沒有任何股價資料，不寫入')
         sys.exit(1)
@@ -727,6 +761,7 @@ def main():
         'events': dict(sorted(events.items())),
         'fx': fx,
         'fx_prev': fx_prev,
+        'gold': gold,
     }
     if not price_changed and data['events'] == (old.get('events') or {}) and fx == old.get('fx'):
         say(f'股價仍是 {old_date}，除權息也沒有變動，不更新')
