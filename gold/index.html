@@ -754,14 +754,14 @@ function startUser(user) {
     else if (!snap.exists && firstS && !snap.metadata.fromCache) db.doc('config/settings').set(JSON.parse(JSON.stringify(S.settings))).catch(() => {});
     if (!snap.metadata.fromCache) firstS = false;
   }, () => setCloud('error')));
-  FB.unsubs.push(db.collection('trades').onSnapshot(snap => {
+  FB.unsubs.push(db.collection('trades').onSnapshot({ includeMetadataChanges: true }, snap => {
     if (snap.metadata.fromCache && firstT) return;
     CLOUD.rawT = snap.docs.map(d => JSON.parse(JSON.stringify(d.data())));
     const remote = expandRemote(CLOUD.rawT);
     if (firstT) { firstT = false; clearTimeout(timer); CLOUD.ready = true; }
     S.trades = remote; cacheLocal(); if (CLOUD.mode !== 'saving') setCloud('synced'); softRender();
-  }, e => { setCloud('error'); toast('讀取雲端資料失敗：' + (e.code || e.message)); }));
-  FB.unsubs.push(db.collection('futs').onSnapshot(snap => {
+  }, e => { CLOUD.err = e && e.code; setCloud('error'); toast(e && e.code === 'permission-denied' ? '雲端拒絕存取：Firestore 規則還沒發布黃金屋那段' : '讀取雲端資料失敗：' + (e.code || e.message)); }));
+  FB.unsubs.push(db.collection('futs').onSnapshot({ includeMetadataChanges: true }, snap => {
     if (snap.metadata.fromCache && firstF) return;
     firstF = false;
     CLOUD.rawF = snap.docs.map(d => JSON.parse(JSON.stringify(d.data())));
@@ -799,10 +799,11 @@ async function importBackup(txt) {
   const bm = h => { const el = $('bakMsg'); if (el) el.innerHTML = h; };
   let bak; try { bak = JSON.parse(txt); } catch (e) { return bm('<div class="banner warn">這不是黃金屋的備份檔（JSON 格式不對）</div>'); }
   if (!bak || bak.app !== 'goldhouse' || !Array.isArray(bak.trades)) return bm('<div class="banner warn">這不是黃金屋的完整備份檔</div>');
-  if (!CLOUD.ready) return bm('<div class="banner warn">還沒連上雲端，請稍等幾秒再試</div>');
+  if (!CLOUD.db) return bm('<div class="banner warn">請先登入</div>');
+  if (CLOUD.err === 'permission-denied') return bm('<div class="banner warn">雲端拒絕存取：請到 Firebase 主控台確認 Firestore 規則已加入黃金屋（gold）那段並按「發布」</div>');
   const docs = [['trades', bak.trades], ['futs', bak.futs || []]], total = bak.trades.length + (bak.futs || []).length;
   setCloud('saving'); let k = 0, bad = 0;
-  try { await CLOUD.db.doc('config/settings').set(normSettings(bak.settings)); } catch (e) { bad++; }
+  try { await CLOUD.db.doc('config/settings').set(normSettings(bak.settings)); } catch (e) { setCloud('error'); return bm(`<div class="banner warn">寫入雲端失敗（${esc((e && (e.code || e.message)) || '未知錯誤')}）${e && e.code === 'permission-denied' ? '：Firestore 規則還沒發布黃金屋那段' : ''}</div>`); }
   for (const [col, list] of docs) for (const d of list) {
     if (!d || !d.id) continue;
     try { await CLOUD.db.collection(col).doc(String(d.id)).set(d); } catch (e) { bad++; }
@@ -1547,7 +1548,7 @@ document.addEventListener('click', async e => {
       FB.auth.sendPasswordResetEmail(em).then(() => { FB.err = '已寄出重設密碼的信到 ' + em; render(); }).catch(er => { FB.err = loginError(er); render(); }); return; }
     case 'logout': if (V.delArm !== 'logout') { V.delArm = 'logout'; return render(); } V.delArm = null; V.page = ''; setHash(); FB.auth.signOut(); return;
     case 'tab': V.tab = v; V.page = ''; setHash(); render(); return window.scrollTo(0, 0);
-    case 'bakExp': { const bm = h => { const el = $('bakMsg'); if (el) el.innerHTML = h; }; if (!CLOUD.ready || !CLOUD.rawT) { bm('<div class="banner warn">還沒連上資料庫，請稍等幾秒再按</div>'); return; } const bak = { app: 'goldhouse', v: 1, exported: new Date().toISOString(), settings: JSON.parse(JSON.stringify(S.settings)), trades: CLOUD.rawT, futs: CLOUD.rawF || [] }; const fn = '黃金屋完整備份_' + todayISO().replace(/-/g, '') + '.json', txt = JSON.stringify(bak); try { saveFile(fn, txt, 'application/json'); bm(`<div class="banner info">已匯出：交易 ${bak.trades.length} 份、期貨 ${bak.futs.length} 份與設定</div>`); } catch (er) { bm('<div class="banner warn">無法下載，請再試一次</div>'); } return; }
+    case 'bakExp': { const bm = h => { const el = $('bakMsg'); if (el) el.innerHTML = h; }; if (!CLOUD.rawT) { bm('<div class="banner warn">還沒讀到雲端資料，請稍等幾秒再按</div>'); return; } const bak = { app: 'goldhouse', v: 1, exported: new Date().toISOString(), settings: JSON.parse(JSON.stringify(S.settings)), trades: CLOUD.rawT, futs: CLOUD.rawF || [] }; const fn = '黃金屋完整備份_' + todayISO().replace(/-/g, '') + '.json', txt = JSON.stringify(bak); try { saveFile(fn, txt, 'application/json'); bm(`<div class="banner info">已匯出：交易 ${bak.trades.length} 份、期貨 ${bak.futs.length} 份與設定</div>`); } catch (er) { bm('<div class="banner warn">無法下載，請再試一次</div>'); } return; }
     case 'go': V.page = v; V.accMenu = false; setHash(); render(); return window.scrollTo(0, 0);
     case 'back': V.page = ''; V.delArm = null; setHash(); return render();
     case 'ledgerGo': V.tab = 'ledger'; V.ledger = v; V.page = ''; setHash(); render(); return window.scrollTo(0, 0);
