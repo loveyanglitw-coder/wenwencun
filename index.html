@@ -433,11 +433,13 @@ function sharesAt(a, code, date) { // shares held at the start of `date` (trades
 // 配發日：備註寫「12/3配發」或「114/11/14配發」就用它，否則用紀錄日期
 function payDateOf(t) {
   const m = /(?:(\d{2,3})\/)?(\d{1,2})\/(\d{1,2})\s*配發/.exec(t.memo || '');
-  if (!m) return t.date;
+  if (!m) { const e = t.ev && S.stocks[t.code] && (S.stocks[t.code].events || []).find(x => x.id === t.ev); return e && e.pay ? e.pay : t.date; } // 沒寫備註：用對應公告的發放日
   let y = m[1] ? +m[1] + 1911 : +t.date.slice(0, 4); const mo = +m[2], d = +m[3];
   if (!m[1] && mo < +t.date.slice(5, 7)) y++;
   return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 }
+const payMemo = pay => pay ? `${+pay.slice(5, 7)}/${+pay.slice(8, 10)}配發` : ''; // 備註自動寫「1/5配發」
+const withPayMemo = (memo, pay) => !pay || /配發/.test(memo || '') ? (memo || '') : ((memo || '').trim() ? memo.trim() + ' ' : '') + payMemo(pay);
 const origOf = t => t.gross != null ? t.gross : t.amount + (t.other || 0); // 原始股利＝未扣匯費等費用的配發現金
 const divPaid = t => t.type === 'cash' && t.amount > 0 && payDateOf(t) <= todayISO();
 /* ================= calculations ================= */
@@ -726,10 +728,10 @@ function autoPost() {
     const c = divCalc(a, code, e);
     if (c.sh <= 0) continue;
     if (e.cash && !isRecorded(a, code, e, 'cash')) {
-      a.txns.push({ id: uid(), date: e.ex, type: 'cash', code, shares: c.sh, perShare: e.cash, gross: c.gross, other: c.nhi + c.remit, amount: c.net, interest: 0, ev: e.id, auto: true }); n++;
+      a.txns.push({ id: uid(), date: e.ex, type: 'cash', code, shares: c.sh, perShare: e.cash, gross: c.gross, other: c.nhi + c.remit, amount: c.net, interest: 0, ev: e.id, auto: true, memo: payMemo(e.pay) }); n++;
     }
     if (e.stock && c.stockSh > 0 && !isRecorded(a, code, e, 'stock')) {
-      a.txns.push({ id: uid(), date: e.ex, type: 'stock', code, shares: c.stockSh, perShare: e.stock, ev: e.id, auto: true }); n++;
+      a.txns.push({ id: uid(), date: e.ex, type: 'stock', code, shares: c.stockSh, perShare: e.stock, ev: e.id, auto: true, memo: payMemo(e.pay) }); n++;
     }
   }
   if (n) { persist(); setTimeout(() => toast(`已自動記入 ${n} 筆股利`), 300); }
@@ -1520,6 +1522,7 @@ const MANUAL = [
   ['股利自動入帳', [
     ['自動入帳', '每個交易日 14:40～21:10 會自動從證交所、櫃買中心抓收盤價與除權息公告。發放日到了，App 會依你當時的庫存自動記入股利。'],
     ['待確認', '在設定把「股利入帳方式」改成「待確認」，公告後會先列在總覽的「待確認股利」，你確認或補填利息後再入帳。'],
+    ['股利紀錄格式', '日期記除權息日，備註寫發放日（例如「1/5配發」）。確認股利、查詢試算或自動入帳時，備註會自動填好發放日；App 以備註的發放日判斷股利是否已入帳。'],
     ['會不會重複？', '如果同一次配息你已經手動記過（日期是除息日或發放日），App 不會再自動記；萬一出現重複，打開 App 時會自動清掉並提示。']
   ]],
   ['其他頁面', [
@@ -1628,7 +1631,7 @@ function divPrefill(a, sh) { // 查詢／試算股利: fill per-share amounts fr
   const c = divCalc(a, sh.code, ev); if (!c.sh) return null;
   sh.f.per = String(ev.cash || ''); sh.f.perStock = String(ev.stock || ''); delete sh.f.held;
   delete sh.f.cash; delete sh.f.stockSh; delete sh.f.other; sh.cashTouched = sh.sshTouched = sh.otherTouched = false;
-  sh.date = ev.ex;
+  sh.date = ev.ex; sh.f.memo = withPayMemo(sh.f.memo, ev.pay);
   sh.ev = ev; sh.filledFor = sh.code;
   return { ev, c };
 }
@@ -1832,6 +1835,7 @@ function saveSheet() {
     const d = divForm(a0, sh);
     if (!(d.cash > 0) && !(d.stockSh > 0)) return toast('請填每股股利，或直接填配發現金／配發股數');
     const ev = sh.ev && sh.filledFor === code ? sh.ev : null;
+    if (ev && ev.pay) base.memo = withPayMemo(base.memo, ev.pay) || undefined; // 確認股利時備註自動寫發放日
     const LT = LOAN_PLUS && sh.itr ? loanTranches(a0, sh.pairOf).find(x => x.id === sh.itr) : null;
     if (LT && d.dprin > LT.bal) return toast(`本金 ${money(d.dprin, { show: true })} 超過這筆借款剩下的 ${money(LT.bal, { show: true })}`);
     if (LT && d.dprin > 0 && !(d.cash > 0)) return toast('沒有現金股利，不能用股利還本金');
@@ -2053,7 +2057,7 @@ document.addEventListener('click', e => {
     case 'confirmDiv': {
       const ev = (S.stocks[v] && S.stocks[v].events.find(x => x.id === el.dataset.ev)); if (!ev) return;
       openSheet('div', v);
-      const sh = V.sheet; sh.f.per = String(ev.cash || ''); sh.f.perStock = String(ev.stock || ''); sh.date = ev.ex; sh.ev = ev; sh.filledFor = v;
+      const sh = V.sheet; sh.f.per = String(ev.cash || ''); sh.f.perStock = String(ev.stock || ''); sh.date = ev.ex; sh.f.memo = withPayMemo(sh.f.memo, ev.pay); sh.ev = ev; sh.filledFor = v;
       render(); setTimeout(() => { const x = document.getElementById('x-int'); if (x) x.focus(); }, 60); return;
     }
     case 'divQuery': { const r = divPrefill(sheetAcc(), V.sheet); if (!r) toast(S.stocks[V.sheet.code] ? '這檔沒有尚未入帳的除權息公告，可到個股頁新增' : '請先輸入股票代號'); else toast('已依除息公告試算帶入'); break; }
