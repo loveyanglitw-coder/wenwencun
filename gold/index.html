@@ -496,13 +496,13 @@ async function saveFutRec(f) {
   const i = S.futs.findIndex(x => x.id === f.id);
   if (i >= 0) S.futs[i] = f; else S.futs.push(f);
   cacheLocal(); render();
-  if (!CLOUD.ready) return;
+  if (!CLOUD.db) return;
   setCloud('saving');
   try { await CLOUD.db.collection('futs').doc(f.id).set(f); setCloud('synced'); } catch (e) { setCloud('error'); }
 }
 async function deleteFut(id) {
   S.futs = S.futs.filter(x => x.id !== id); cacheLocal(); render();
-  if (!CLOUD.ready) return;
+  if (!CLOUD.db) return;
   if (FBULK.has(id)) { try { await CLOUD.db.collection('futs').doc(id).set({ id, deleted: true }); setCloud('synced'); } catch (e) { setCloud('error'); } return; }
   try { await CLOUD.db.collection('futs').doc(id).delete(); setCloud('synced'); } catch (e) { setCloud('error'); }
 }
@@ -655,14 +655,14 @@ function futPosLive() {
 
 /* ================= 雲端資料庫 ================= */
 const CLOUD = { db: null, ready: false, mode: 'local' };
-function setCloud(st) { CLOUD.mode = st; const el = $('syncTag'); if (el) el.textContent = syncTxt(); }
-const syncTxt = () => ({ synced: '已同步', saving: '儲存中…', error: '未同步', loading: '連線中…', local: '本機' })[CLOUD.mode] || '';
+function setCloud(st) { if (!navigator.onLine && st !== 'error' && st !== 'local') st = (st === 'saving' || CLOUD.pending) ? 'pending' : 'offline'; CLOUD.mode = st; const el = $('syncTag'); if (el) el.textContent = syncTxt(); }
+const syncTxt = () => ({ synced: '已同步', saving: '儲存中…', error: '未同步', loading: '連線中…', local: '本機', offline: '離線', pending: '離線・待同步' })[CLOUD.mode] || '';
 async function saveTrade(t) {
   delete t.bulk;
   const i = S.trades.findIndex(x => x.id === t.id);
   if (i >= 0) S.trades[i] = t; else S.trades.push(t);
   cacheLocal(); render();
-  if (!CLOUD.ready) return;
+  if (!CLOUD.db) return;
   setCloud('saving');
   try { await CLOUD.db.collection('trades').doc(t.id).set(t); setCloud('synced'); } catch (e) { setCloud('error'); }
 }
@@ -688,8 +688,8 @@ function expandRemote(docs) {
 async function deleteTrade(id) {
   const inBulk = BULK_IDS.has(id);
   S.trades = S.trades.filter(x => x.id !== id); cacheLocal(); render();
-  if (inBulk && CLOUD.ready) { try { await CLOUD.db.collection('trades').doc(id).set({ id, deleted: true }); setCloud('synced'); } catch (e) { setCloud('error'); } return; }
-  if (!CLOUD.ready) return;
+  if (inBulk && CLOUD.db) { try { await CLOUD.db.collection('trades').doc(id).set({ id, deleted: true }); setCloud('synced'); } catch (e) { setCloud('error'); } return; }
+  if (!CLOUD.db) return;
   try { await CLOUD.db.collection('trades').doc(id).delete(); setCloud('synced'); } catch (e) { setCloud('error'); }
 }
 /* 刪除帳戶：連同這個帳戶的所有紀錄一起刪掉（大量匯入的 bulk 文件整份刪除） */
@@ -703,7 +703,7 @@ async function deleteAccount(ac) {
   if (V.acc === ac.id) { V.acc = 'all'; try { localStorage.setItem('goldhouse.acc', 'all'); } catch (e) {} }
   saveSettings(); cacheLocal(); render();
   toast(mine.length ? `已刪除「${ac.name}」與 ${grp(mine.length)} 筆紀錄` : `已刪除「${ac.name}」`);
-  if (!CLOUD.ready) return;
+  if (!CLOUD.db) return;
   setCloud('saving');
   let bad = 0;
   for (const id of [...bulkDocs, ...singles]) { try { await CLOUD.db.collection('trades').doc(id).delete(); } catch (e) { bad++; } }
@@ -712,7 +712,7 @@ async function deleteAccount(ac) {
 }
 let setT = 0;
 async function saveSettingsNow() {
-  cacheLocal(); if (!CLOUD.ready) return true;
+  cacheLocal(); if (!CLOUD.db) return true;
   clearTimeout(setT); setCloud('saving');
   const body = JSON.parse(JSON.stringify(S.settings));
   try { await CLOUD.db.doc('config/settings').set(body); setCloud('synced'); return true; }
@@ -720,7 +720,7 @@ async function saveSettingsNow() {
 }
 function syncSheet(obj, attr) { if (!obj) return; document.querySelectorAll(`#sheetRoot [data-${attr}]`).forEach(el => { obj[el.getAttribute('data-' + attr)] = el.value; }); }
 function saveSettings() {
-  cacheLocal(); if (!CLOUD.ready) return;
+  cacheLocal(); if (!CLOUD.db) return;
   clearTimeout(setT);
   setT = setTimeout(async () => { setCloud('saving'); try { await CLOUD.db.doc('config/settings').set(JSON.parse(JSON.stringify(S.settings))); setCloud('synced'); } catch (e) { setCloud('error'); } }, 700);
 }
@@ -740,7 +740,8 @@ function loginError(e) {
 const nestedArr = (v, inArr) => Array.isArray(v) ? (inArr || v.some(x => nestedArr(x, true))) : (v && typeof v === 'object' ? Object.values(v).some(x => nestedArr(x, false)) : false);
 function encDoc(d) { const o = {}, j = []; for (const [k, v] of Object.entries(d || {})) { if (v === undefined) continue; if (nestedArr(v, false)) { o[k] = JSON.stringify(v); j.push(k); } else o[k] = v; } if (j.length) o._json = j; return o; }
 function decDoc(d) { const o = JSON.parse(JSON.stringify(d || {})); (o._json || []).forEach(k => { try { o[k] = JSON.parse(o[k]); } catch (e) {} }); delete o._json; return o; }
-function wrapRef(ref) { return { set: d => ref.set(encDoc(JSON.parse(JSON.stringify(d)))), delete: () => ref.delete(), onSnapshot: (...a) => ref.onSnapshot(...a) }; }
+const soft = p => { if (navigator.onLine) return p; CLOUD.pending = true; p.catch(() => {}); return Promise.resolve(); };
+function wrapRef(ref) { return { set: d => soft(ref.set(encDoc(JSON.parse(JSON.stringify(d))))), delete: () => soft(ref.delete()), onSnapshot: (...a) => ref.onSnapshot(...a) }; }
 function userDb(root) { return { collection: n => { const c = root.collection(n); return { doc: id => wrapRef(c.doc(id)), onSnapshot: (...a) => c.onSnapshot(...a) }; }, doc: p => { const [c, d] = p.split('/'); return wrapRef(root.collection(c).doc(d)); } }; }
 function startUser(user) {
   FB.unsubs.forEach(u => { try { u(); } catch (e) {} }); FB.unsubs = [];
@@ -761,15 +762,18 @@ function startUser(user) {
     if (!snap.metadata.fromCache) firstS = false;
   }, () => setCloud('error')));
   FB.unsubs.push(db.collection('trades').onSnapshot({ includeMetadataChanges: true }, snap => {
-    if (snap.metadata.fromCache && firstT) return;
+    const m = snap.metadata;
+    if (m.fromCache && firstT && navigator.onLine && !snap.docs.length) return;
     CLOUD.rawT = snap.docs.map(d => decDoc(d.data()));
     const remote = expandRemote(CLOUD.rawT);
-    if (firstT) { firstT = false; clearTimeout(timer); CLOUD.ready = true; }
-    S.trades = remote; cacheLocal(); if (CLOUD.mode !== 'saving') setCloud('synced'); softRender();
+    if (firstT && !m.fromCache) { firstT = false; clearTimeout(timer); CLOUD.ready = true; }
+    if (m.fromCache && !navigator.onLine) clearTimeout(timer);
+    CLOUD.pending = m.hasPendingWrites;
+    S.trades = remote; cacheLocal(); setCloud(m.hasPendingWrites ? 'saving' : m.fromCache ? (navigator.onLine ? 'loading' : 'offline') : 'synced'); softRender();
   }, e => { CLOUD.err = e && e.code; setCloud('error'); toast(e && e.code === 'permission-denied' ? '雲端拒絕存取：Firestore 規則還沒發布黃金屋那段' : '讀取雲端資料失敗：' + (e.code || e.message)); }));
   FB.unsubs.push(db.collection('futs').onSnapshot({ includeMetadataChanges: true }, snap => {
-    if (snap.metadata.fromCache && firstF) return;
-    firstF = false;
+    if (snap.metadata.fromCache && firstF && navigator.onLine && !snap.docs.length) return;
+    if (!snap.metadata.fromCache) firstF = false;
     CLOUD.rawF = snap.docs.map(d => decDoc(d.data()));
     S.futs = expandFuts(CLOUD.rawF); cacheLocal(); softRender();
   }, () => {}));
@@ -788,6 +792,12 @@ function startUser(user) {
     FB.auth.onAuthStateChanged(u => { FB.ready = true; startUser(u); });
   } catch (e) { FB.err = '無法連到 Firebase，請檢查網路後重新整理'; render(); }
 })();
+window.addEventListener('offline', () => { if (CLOUD.db) setCloud('offline'); });
+window.addEventListener('online', () => {
+  if (!CLOUD.db || !FB.fs) return;
+  const had = CLOUD.pending; setCloud(had ? 'saving' : 'loading');
+  FB.fs.waitForPendingWrites().then(() => { CLOUD.pending = false; setCloud('synced'); if (had) toast('離線時記的資料已上傳到雲端'); }).catch(() => setCloud('error'));
+});
 /* 收盤價：跟穩穩存同一份 data/market.json（GitHub 排程平日 14:40～21:10 從證交所、櫃買中心抓） */
 (async () => { try {
   const r = await fetch('../data/market.json?t=' + Date.now(), { cache: 'no-store' }); if (!r.ok) return;
@@ -1269,7 +1279,7 @@ function pageSettings() {
   <div class="h2row"><h2>登入帳號</h2></div>
   <div class="card pad" style="display:flex;align-items:center;gap:10px"><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis">${esc((FB.user && FB.user.email) || '')}</span><button class="btn small" data-a="logout">${V.delArm === 'logout' ? '確定登出' : '登出'}</button></div>
   <div class="h2row"><h2>資料</h2></div>
-  <div class="card pad"><p style="margin:0 0 6px">${esc(st)}</p><p class="small" style="margin:0">共 ${S.trades.length} 筆紀錄・收盤價 ${esc(UNI.asof ? roc(UNI.asof) : '尚未載入')}（平日 14:40～21:10 由排程更新）・平均成本法・程式版本 1209c</p></div>`;
+  <div class="card pad"><p style="margin:0 0 6px">${esc(st)}</p><p class="small" style="margin:0">共 ${S.trades.length} 筆紀錄・收盤價 ${esc(UNI.asof ? roc(UNI.asof) : '尚未載入')}（平日 14:40～21:10 由排程更新）・平均成本法・程式版本 1209d</p></div>`;
 }
 function renderNav() {
   const it = (tab, label, icon) => `<button data-a="tab" data-v="${tab}" ${V.tab === tab && !V.page ? 'aria-current="page"' : ''}>${ic(icon, V.tab === tab && !V.page ? 2 : 1.8)}${label}</button>`;
@@ -1527,7 +1537,7 @@ async function importCSV(txt) {
   F = null;
   if (!out.length) return msg(`<div class="banner warn">沒有可匯入的資料${bad.length ? '（第 ' + bad.slice(0, 10).join('、') + ' 行格式不對）' : ''}。</div>`);
   S.trades = S.trades.concat(out); cacheLocal(); render();
-  if (CLOUD.ready) { setCloud('saving'); let k = 0; for (const t of out) { try { await CLOUD.db.collection('trades').doc(t.id).set(t); } catch (e) {} if (++k % 10 === 0) msg(`<div class="banner info">上傳中 ${k} / ${out.length}…</div>`); } setCloud('synced'); }
+  if (CLOUD.db) { setCloud('saving'); let k = 0; for (const t of out) { try { await CLOUD.db.collection('trades').doc(t.id).set(t); } catch (e) {} if (++k % 10 === 0) msg(`<div class="banner info">上傳中 ${k} / ${out.length}…</div>`); } setCloud('synced'); }
   msg(`<div class="banner info">已匯入 ${out.length} 筆${bad.length ? `，略過第 ${bad.slice(0, 10).join('、')} 行（格式不對）` : ''}。</div>`);
 }
 function showCSV() { const el = $('impMsg'); if (el) el.innerHTML = `<p class="small">無法直接下載，請全選下面文字複製：</p><textarea class="csv" readonly>${esc(toCSV())}</textarea>`; }
