@@ -391,15 +391,27 @@ function loanSum(m) {
 }
 function fundSum(m) {
   const fl = S.trades.filter(t => inAcc(t) && MONEY.includes(t.type));
-  const inv = fl.reduce((s, t) => s + (t.type === 'in' ? 1 : -1) * num(t.amount), 0);
+  let inv = fl.reduce((s, t) => s + (t.type === 'in' ? 1 : -1) * num(t.amount), 0);
   const fs = futSum(), fut = fs.real + fs.un;
-  const t0 = todayISO(), lint = (S.settings.loans || []).filter(inAcc).reduce((a, L) => a + (L.pays || []).reduce((b, p) => p.date > t0 ? b : b + (p.type === 'int' ? num(p.amount) : p.type === 'pi' ? num(p.int) : 0), 0), 0);
-  const bal = inv + m.realSum + m.divSum - m.cost + fs.real - lint;
+  /* 借款：「算進帳戶餘額」的借款，借入本金加進餘額；還本金、繳利息依「錢從哪裡付」——
+     證券帳戶付：從餘額扣；帳戶外的錢：不扣餘額，算進投資總額（等於你另外拿錢出來） */
+  const t0 = todayISO(); let lint = 0, lintAcc = 0, ext = 0, lnet = 0, lout = 0;
+  for (const L of (S.settings.loans || []).filter(inAcc)) {
+    const x = loanCalc(L, t0), inBal = L.inBal !== false; let prinExt = 0;
+    for (const p of (L.pays || [])) {
+      if (p.date > t0) continue;
+      const it = p.type === 'int' ? num(p.amount) : p.type === 'pi' ? num(p.int) : 0, pr = p.type === 'prin' ? num(p.amount) : p.type === 'pi' ? num(p.prin) : 0;
+      lint += it; if (p.src === 'ext') { ext += it; prinExt += pr; } else lintAcc += it;
+    }
+    if (inBal && x.started) { const repaid = x.P - x.bal, fromExt = Math.min(prinExt, repaid); lnet += x.P - (repaid - fromExt); ext += fromExt; lout += x.bal; }
+  }
+  const dep = inv; inv += ext;
+  const bal = dep + m.realSum + m.divSum - m.cost + fs.real - lintAcc + lnet;
   const firsts = S.trades.filter(inAcc).map(t => t.date).filter(Boolean).sort();
   const d = firsts.length ? Math.max(1, days(firsts[0], todayISO())) : 0;
   const stockPL = m.realSum + m.un, totPL = stockPL + m.divSum;
   const ann = r => d >= 30 && inv > 0 && r > -1 ? Math.pow(1 + r, 365 / d) - 1 : NaN;
-  return { inv, bal, fut, lint, futReal: fs.real, futUn: fs.un, hasFut: fs.list.length > 0, value: m.mv + bal + fs.un, net: m.cost + m.un + bal + fs.un, stockPL, totPL: totPL + fut - lint, rS: inv > 0 ? stockPL / inv : NaN, rT: inv > 0 ? (totPL + fut - lint) / inv : NaN, ann };
+  return { inv, dep, ext, lnet, lout, bal, fut, lint, futReal: fs.real, futUn: fs.un, hasFut: fs.list.length > 0, value: m.mv + bal + fs.un, afterLoan: m.mv + bal + fs.un - lout, net: m.cost + m.un + bal + fs.un, stockPL, totPL: totPL + fut - lint, rS: inv > 0 ? stockPL / inv : NaN, rT: inv > 0 ? (totPL + fut - lint) / inv : NaN, ann };
 }
 
 
@@ -968,11 +980,12 @@ function heroStock(m) {
 }
 function heroFund(m) {
   const f = fundSum(m), tile = (k, v, r, go) => `<button class="tile" data-a="ledgerGo" data-v="${go || 'cash'}"><span class="small">${k}</span><span class="v ${cls(v)}">${arrow(v)}${money(v, 1)}</span><span class="small num">${isFinite(r) ? pct(r) + '・年化 ' + pct(f.ann(r)) : '先到帳本記存入金額'}</span></button>`;
-  return `<div><div class="lbl">帳戶現值（含帳戶餘額${f.hasFut ? '、期貨' : ''}）</div><div class="big num">${money(f.value)}</div><div class="lbl" style="font-size:12px">帳戶淨值 <span class="num">${money(f.net)}</span>・扣除預估賣出費用</div></div>
+  return `<div><div class="lbl">帳戶現值（含帳戶餘額${f.hasFut ? '、期貨' : ''}）</div><div class="big num">${money(f.value)}</div><div class="lbl" style="font-size:12px">帳戶淨值 <span class="num">${money(f.net)}</span>・扣除預估賣出費用</div>${f.lout ? `<div class="lbl" style="font-size:12px">扣除借款後淨值 <b class="num" style="color:var(--hero-fg,inherit)">${money(f.afterLoan)}</b>（現值 − 借款餘額）</div>` : ''}</div>
     <div style="display:flex;flex-direction:column;gap:8px">
-      <div class="hrow"><span>投資總額（存入−出金）</span><span class="num">${money(f.inv)}</span></div>
-      <div class="hrow"><span>帳戶餘額 <span style="font-size:11px">（含期貨已實現${f.lint ? '、扣已繳利息' : ''}）</span></span><span class="num ${hc(f.bal)}">${money(f.bal, 1)}</span></div>
-      ${f.lint ? `<div class="hrow"><span>已繳借款利息 <span style="font-size:11px">（借款頁的繳利息）</span></span><span class="num">−${money(f.lint)}</span></div>` : ''}
+      <div class="hrow"><span>投資總額 <span style="font-size:11px">（存入−出金${f.ext ? '＋帳戶外的錢還借款' : ''}）</span></span><span class="num">${money(f.inv)}</span></div>
+      <div class="hrow"><span>帳戶餘額 <span style="font-size:11px">（含${f.lnet ? '借款、' : ''}期貨已實現${f.lint ? '、扣已繳利息' : ''}）</span></span><span class="num ${hc(f.bal)}">${money(f.bal, 1)}</span></div>
+      ${f.lout ? `<div class="hrow"><span>借款餘額 <span style="font-size:11px">（算進帳戶餘額的借款）</span></span><span class="num">−${money(f.lout)}</span></div>` : ''}
+      ${f.lint ? `<div class="hrow"><span>已繳借款利息 <span style="font-size:11px">（借款頁的繳利息${f.ext ? '，含帳戶外的錢付的' : ''}）</span></span><span class="num">−${money(f.lint)}</span></div>` : ''}
       ${f.hasFut ? `<div class="hrow"><span>期貨損益 <span style="font-size:11px">（已實現${f.futUn ? '＋未平倉' : ''}）</span></span><span class="num ${hc(f.fut)}">${money(f.fut, 1)}</span></div>` : ''}
     </div>
     <div class="tiles">${tile('股票損益', f.stockPL, f.rS)}${tile('總損益（含息' + (f.hasFut ? '＋期貨' : '') + (f.lint ? '－利息' : '') + '）', f.totPL, f.rT)}</div>`;
@@ -1096,6 +1109,7 @@ function drawLoan() {
       <b style="font-size:14px">${LF.add.type === 'prin' ? '還本金' : LF.add.type === 'pi' ? '本加息（每期攤還）' : '繳利息'}</b>
       <div class="grid2"><div class="field"><label for="p-amount">金額</label><input id="p-amount" data-pf="amount" class="num" inputmode="decimal" autocomplete="off" value="${esc(LF.add.amount)}" placeholder="0"></div><div class="field"><label for="p-date">日期</label><input id="p-date" type="date" data-pf="date" value="${esc(LF.add.date)}"></div></div>
       ${LF.add.type === 'pi' ? `<div class="field"><label for="p-int">其中利息 <span class="small">（自動帶入這期利息：未繳利息或一個月利息，可依銀行明細修改）</span></label><input id="p-int" data-pf="int" class="num" inputmode="decimal" autocomplete="off" value="${esc(LF.add.int ?? '')}" placeholder="0"></div><div class="small" id="piSplit"></div>` : ''}
+      <div class="field" style="gap:6px"><label>錢從哪裡付</label>${segBar([['acc', '證券帳戶裡的錢'], ['ext', '帳戶外的錢']], LF.add.src || 'acc', 'paySrc', 'sm')}<span class="small">${(LF.add.src || 'acc') === 'ext' ? '例如薪水、定存：不扣帳戶餘額，算進投資總額' : '例如賣股、股利、帳戶裡的現金：從帳戶餘額扣'}</span></div>
       <div class="grid2"><button class="btn small" data-a="payCancel">取消</button><button class="btn small primary" data-a="payAdd">加入</button></div></div>` : '';
   if (LF.add && LF.add.type === 'pi') setTimeout(piLive, 0);
   $('sheetRoot').innerHTML = `<div class="sheet-bg" id="sheetBg"><div class="sheet" role="dialog" aria-modal="true" aria-label="${LF.edit ? '借款明細' : '新增借款'}">
@@ -1104,9 +1118,10 @@ function drawLoan() {
     <div class="h2row" style="padding:0 4px"><h2 style="font-size:15px">還款紀錄</h2><span class="small">${pays.length} 筆</span></div>
     <div class="${LF.kind === 'credit' ? 'grid3' : 'grid2'}"><button class="btn small" data-a="payNew" data-v="prin">＋ 還本金</button><button class="btn small" data-a="payNew" data-v="int">＋ 繳利息</button>${LF.kind === 'credit' ? '<button class="btn small" data-a="payNew" data-v="pi">＋ 本加息</button>' : ''}</div>
     ${addForm}
-    ${pays.length ? `<div class="list" style="border:1px solid var(--line)">${pays.map(p => `<div class="row" style="padding:8px 12px"><span class="tag ${p.type === 'prin' ? 'd' : p.type === 'pi' ? 'b' : 'g'}" style="height:30px;min-width:46px">${p.type === 'prin' ? '還本' : p.type === 'pi' ? '本息' : '繳息'}</span><span class="main"><span class="st num">${roc(p.date)}${p.type === 'pi' ? `・本金 ${money(p.prin)}・利息 ${money(p.int)}` : ''}</span></span><b class="num">${money(p.amount)}</b><button class="btn small ${V.delArm === p.id ? 'danger' : 'ghost'}" data-a="payDel" data-v="${esc(p.id)}" aria-label="刪除這筆還款">${V.delArm === p.id ? '確定刪除' : '✕'}</button></div>`).join('')}</div>` : '<p class="small" style="margin:0 4px">還沒有還款紀錄。每次還本金或繳利息時記一筆，餘額和未繳利息會跟著更新。</p>'}
+    ${pays.length ? `<div class="list" style="border:1px solid var(--line)">${pays.map(p => `<div class="row" style="padding:8px 12px"><span class="tag ${p.type === 'prin' ? 'd' : p.type === 'pi' ? 'b' : 'g'}" style="height:30px;min-width:46px">${p.type === 'prin' ? '還本' : p.type === 'pi' ? '本息' : '繳息'}</span><span class="main"><span class="st num">${roc(p.date)}${p.type === 'pi' ? `・本金 ${money(p.prin)}・利息 ${money(p.int)}` : ''}・${p.src === 'ext' ? '帳戶外的錢' : '證券帳戶付'}</span></span><b class="num">${money(p.amount)}</b><button class="btn small ${V.delArm === p.id ? 'danger' : 'ghost'}" data-a="payDel" data-v="${esc(p.id)}" aria-label="刪除這筆還款">${V.delArm === p.id ? '確定刪除' : '✕'}</button></div>`).join('')}</div>` : '<p class="small" style="margin:0 4px">還沒有還款紀錄。每次還本金或繳利息時記一筆，餘額和未繳利息會跟著更新。</p>'}
     <div class="h2row" style="padding:0 4px"><h2 style="font-size:15px">借款設定</h2></div>
     ${segBar([['credit', '信貸'], ['pledge', '股票質押']], LF.kind, 'loanKind')}
+    <div class="field" style="gap:6px"><label>算進帳戶餘額</label>${segBar([['1', '算進去'], ['0', '不算']], LF.inBal === false ? '0' : '1', 'loanInBal', 'sm')}<span class="small">${LF.inBal === false ? '借來的錢沒有進證券帳戶（例如撥到銀行戶頭另作他用），或已經在帳戶交易記成「存入」：借款不影響帳戶餘額。' : '借來的錢拿來買股：借入本金加進帳戶餘額，總覽另外顯示「扣除借款後淨值」。若這筆錢已在帳戶交易記成「存入」，請選「不算」以免重複。'}</span></div>
     <div class="grid2">${f('lender', pl ? '質押券商／銀行' : '貸款銀行', LF.lender, `autocomplete="off" placeholder="${pl ? '元大證金' : '國泰世華'}"`)}${accs.length > 1 ? `<div class="field"><label for="l-acc">歸屬帳戶</label><select id="l-acc" data-lf="acc">${accs.map(a => `<option value="${esc(a.id)}" ${a.id === LF.acc ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></div>` : f('start', '撥款日', LF.start, '', 'date')}</div>
     <div class="grid2">${f('amount', '借款金額', LF.amount, n + ' placeholder="1,000,000"')}${f('rate', '年利率（%）', LF.rate, n + ` placeholder="${pl ? '3.92' : '2.98'}"`)}</div>
     ${accs.length > 1 ? f('start', '撥款日', LF.start, '', 'date') : ''}
@@ -1140,7 +1155,7 @@ function loanLive() {
     ${x.pmt ? `<div class="lr"><span>本息平均攤還每月約（參考）</span><b>${money(x.pmt)}</b></div>` : ''}`;
 }
 function loanObj() {
-  return { id: LF.id, kind: LF.kind, lender: String(LF.lender || '').trim(), acc: LF.acc, amount: num(LF.amount), rate: num(LF.rate), start: LF.start, months: LF.kind === 'credit' ? Math.round(num(LF.months)) || 0 : 0, due: LF.kind === 'pledge' ? LF.due || '' : '', collateral: LF.kind === 'pledge' ? String(LF.collateral || '').trim() : '', closed: LF.closed || '', note: String(LF.note || '').trim(), pays: (LF.pays || []).map(p => Object.assign({ id: p.id, type: p.type, date: p.date, amount: num(p.amount) }, p.type === 'pi' ? { int: num(p.int), prin: num(p.prin) } : {})) };
+  return { id: LF.id, kind: LF.kind, lender: String(LF.lender || '').trim(), acc: LF.acc, amount: num(LF.amount), rate: num(LF.rate), start: LF.start, months: LF.kind === 'credit' ? Math.round(num(LF.months)) || 0 : 0, due: LF.kind === 'pledge' ? LF.due || '' : '', collateral: LF.kind === 'pledge' ? String(LF.collateral || '').trim() : '', closed: LF.closed || '', note: String(LF.note || '').trim(), inBal: LF.inBal !== false, pays: (LF.pays || []).map(p => Object.assign({ id: p.id, type: p.type, date: p.date, amount: num(p.amount) }, p.type === 'pi' ? { int: num(p.int), prin: num(p.prin) } : {}, p.src === 'ext' ? { src: 'ext' } : {})) };
 }
 function commitLoan(now) {
   const x = loanObj(); if (!Array.isArray(S.settings.loans)) S.settings.loans = [];
@@ -1279,7 +1294,7 @@ function pageSettings() {
   <div class="h2row"><h2>登入帳號</h2></div>
   <div class="card pad" style="display:flex;align-items:center;gap:10px"><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis">${esc((FB.user && FB.user.email) || '')}</span><button class="btn small" data-a="logout">${V.delArm === 'logout' ? '確定登出' : '登出'}</button></div>
   <div class="h2row"><h2>資料</h2></div>
-  <div class="card pad"><p style="margin:0 0 6px">${esc(st)}</p><p class="small" style="margin:0">共 ${S.trades.length} 筆紀錄・收盤價 ${esc(UNI.asof ? roc(UNI.asof) : '尚未載入')}（平日 14:40～21:10 由排程更新）・平均成本法・程式版本 1209d</p></div>`;
+  <div class="card pad"><p style="margin:0 0 6px">${esc(st)}</p><p class="small" style="margin:0">共 ${S.trades.length} 筆紀錄・收盤價 ${esc(UNI.asof ? roc(UNI.asof) : '尚未載入')}（平日 14:40～21:10 由排程更新）・平均成本法・程式版本 1210a</p></div>`;
 }
 function renderNav() {
   const it = (tab, label, icon) => `<button data-a="tab" data-v="${tab}" ${V.tab === tab && !V.page ? 'aria-current="page"' : ''}>${ic(icon, V.tab === tab && !V.page ? 2 : 1.8)}${label}</button>`;
@@ -1612,6 +1627,8 @@ document.addEventListener('click', async e => {
       const el = $('ff-price'); if (el) { el.focus(); el.select(); } return; }
     case 'editLoan': { const L = (S.settings.loans || []).find(x => x.id === v); if (L) openLoan(L); return; }
     case 'loanKind': LF.kind = v; return drawLoan();
+    case 'loanInBal': syncSheet(LF, 'lf'); LF.inBal = v === '1'; return drawLoan();
+    case 'paySrc': syncSheet(LF.add, 'pf'); LF.add.src = v; return drawLoan();
     case 'heroV': V.heroV = v; try { localStorage.setItem('goldhouse.hero', v); } catch (er) {} return render();
     case 'payNew': { const x = loanCalc(LF); LF.add = { type: v, date: todayISO(), amount: v === 'int' && x.unpaid >= 1 ? String(Math.round(x.unpaid)) : v === 'pi' && x.pmt ? String(Math.round(x.pmt)) : '' }; drawLoan(); const el = $('p-amount'); if (el) { el.focus(); el.select(); } return; }
     case 'payCancel': LF.add = null; return drawLoan();
@@ -1619,7 +1636,7 @@ document.addEventListener('click', async e => {
       syncSheet(LF.add, 'pf'); syncSheet(LF, 'lf');
       const amt = num(LF.add.amount); if (!(amt > 0)) return toast('請輸入金額'); if (!LF.add.date) return toast('請選擇日期');
       if (LF.add.type === 'prin') { const x = loanCalc(LF, LF.add.date); if (amt > x.bal + 0.5) return toast('還本金不能超過剩餘本金 ' + money(x.bal, 0, 1)); }
-      const rec = { id: 'p' + uid(), type: LF.add.type, date: LF.add.date, amount: amt };
+      const rec = { id: 'p' + uid(), type: LF.add.type, date: LF.add.date, amount: amt }; if (LF.add.src === 'ext') rec.src = 'ext';
       if (LF.add.type === 'pi') {
         const it = LF.add.intTouched ? num(LF.add.int) : piInt(LF.add.date), pr = Math.round((amt - it) * 100) / 100, x = loanCalc(LF, LF.add.date);
         if (it < 0) return toast('利息不能是負數'); if (pr < 0) return toast('繳款金額小於利息，請確認金額或其中利息');
