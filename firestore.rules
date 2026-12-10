@@ -14,6 +14,17 @@ service cloud.firestore {
     match /gold/{uid}/{document=**} {
       allow read, write: if request.auth != null && request.auth.uid == uid;
     }
+    // 質押維持率試算（/pledge/）：每人一份質押資料，只有本人能讀寫
+    match /pledge/{uid} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+    // 質押推播用的副本：文件編號是只有本人和每日排程知道的長代碼；只能用完整代碼讀單一文件（不能列出），只有本人能寫
+    match /pledgefeed/{t} {
+      allow get: if t.size() >= 24;
+      allow create: if request.auth != null && t.size() >= 24 && request.resource.data.uid == request.auth.uid;
+      allow update: if request.auth != null && resource.data.uid == request.auth.uid && request.resource.data.uid == request.auth.uid;
+      allow delete: if request.auth != null && resource.data.uid == request.auth.uid;
+    }
     // 日股代號清單（每人一份，只有代號、沒有股數金額）：每日排程讀取來抓日股股價；只有本人能寫自己那份
     match /jpwatch/{uid} {
       allow read: if true;

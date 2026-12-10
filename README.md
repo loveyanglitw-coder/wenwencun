@@ -4,6 +4,7 @@
 
 - 公開版：`https://loveyanglitw-coder.github.io/wenwencun/` — 任何人用 Email 與密碼註冊登入，每人一份自己的帳本。
 - 黃金屋（交易損益）：`https://loveyanglitw-coder.github.io/wenwencun/gold/` — 用穩穩存同一組帳號登入，資料存在 Firestore 的 `gold/{uid}`（每人一份）。
+- 質押維持率試算：`https://loveyanglitw-coder.github.io/wenwencun/pledge/` — 用穩穩存同一組帳號登入，資料存在 Firestore 的 `pledge/{uid}`；可離線使用。程式裡不放任何人的借款資料。
 - 個人版：`https://loveyanglitw-coder.github.io/wenwencun/me/` — 只限擁有者帳號。
 
 ## 運作方式

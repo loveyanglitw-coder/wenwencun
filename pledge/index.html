@@ -1,0 +1,840 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>質押維持率試算</title>
+<meta name="claude:search" content="股票質押整戶擔保維持率試算，含利息、還款紀錄、最低股價與追繳說明，可離線使用。">
+<meta name="theme-color" content="#1d4f91">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="質押">
+<script src="../firebase-config.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* Layout: phone-first single column; sticky header with segmented tabs; each tab is one view (hash routed). Wider screens get 2-column grids inside a view. */
+:root{
+  --bg:#eef1f5;
+  --panel:#ffffff;
+  --ink:#16202e;
+  --muted:#5d6878;
+  --line:#d7dde6;
+  --accent:#1d4f91;
+  --accent-soft:#e3ecf8;
+  --good:#1f7a4d; --good-soft:#e2f3ea;
+  --warn:#a86400; --warn-soft:#fbefd9;
+  --crit:#b3261e; --crit-soft:#fbe4e2;
+  --f-body:"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;
+  --f-num:"JetBrains Mono",ui-monospace,"SFMono-Regular",Consolas,monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#0f141c; --panel:#18202b; --ink:#e6ebf2; --muted:#9aa6b6; --line:#2b3644;
+    --accent:#7fb0f0; --accent-soft:#1d2c42;
+    --good:#5fcf95; --good-soft:#163326; --warn:#f0b34f; --warn-soft:#3a2b12; --crit:#ff8a80; --crit-soft:#3d1c1a;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0f141c; --panel:#18202b; --ink:#e6ebf2; --muted:#9aa6b6; --line:#2b3644;
+  --accent:#7fb0f0; --accent-soft:#1d2c42;
+  --good:#5fcf95; --good-soft:#163326; --warn:#f0b34f; --warn-soft:#3a2b12; --crit:#ff8a80; --crit-soft:#3d1c1a;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:15px;line-height:1.55;-webkit-text-size-adjust:100%}
+.num{font-family:var(--f-num);font-variant-numeric:tabular-nums}
+header.top{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+.top-inner{max-width:960px;margin:0 auto;padding:10px 16px 0;display:flex;flex-direction:column;gap:8px}
+.title-row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+h1{font-size:18px;font-weight:900;margin:0;letter-spacing:.02em}
+.badge{font-size:12px;color:var(--muted)}
+nav.tabs{display:grid;grid-template-columns:repeat(5,1fr);gap:2px}
+nav.tabs a{display:block;text-align:center;padding:9px 2px 10px;font-size:13px;white-space:nowrap;font-weight:500;color:var(--muted);text-decoration:none;border-bottom:3px solid transparent}
+nav.tabs a[aria-current="page"]{color:var(--accent);border-bottom-color:var(--accent);font-weight:700}
+nav.tabs a:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+main{max-width:960px;margin:0 auto;padding:14px 16px 48px}
+.view{display:none;flex-direction:column;gap:14px}
+.view.on{display:flex}
+h2{font-size:16px;font-weight:700;margin:0;text-wrap:balance}
+.sub{color:var(--muted);font-size:13px}
+.note{font-size:12px;color:var(--muted);margin:0}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.panel-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.hero{border-left:6px solid var(--accent)}
+.hero.good{border-left-color:var(--good)} .hero.warn{border-left-color:var(--warn)} .hero.crit{border-left-color:var(--crit)}
+.hero .k{font-size:13px;color:var(--muted)}
+.hero .v{font-size:40px;font-weight:600;line-height:1.1}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media (min-width:720px){.stats{grid-template-columns:repeat(3,1fr)}}
+.stat{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.stat .k{font-size:12px;color:var(--muted)}
+.stat .v{font-size:19px;font-weight:600;overflow-wrap:anywhere}
+.stat .d{font-size:11px;color:var(--muted)}
+.stat.danger{background:var(--crit);border:2px solid var(--crit);grid-column:1 / -1;color:var(--panel);animation:pulse 1.6s ease-in-out infinite}
+.stat.danger .k,.stat.danger .d{color:var(--panel);font-weight:700}
+.stat.danger .v{font-size:30px}
+@keyframes pulse{0%,100%{box-shadow:0 0 0 0 var(--crit-soft)}50%{box-shadow:0 0 0 6px var(--crit-soft)}}
+@media (prefers-reduced-motion:reduce){.stat.danger{animation:none}}
+.kv div.danger{background:var(--crit);color:var(--panel);border-radius:6px;padding:4px 6px;font-weight:700}
+.kv div.danger span:first-child{color:var(--panel)}
+.grid2{display:grid;grid-template-columns:1fr;gap:14px}
+@media (min-width:720px){.grid2{grid-template-columns:1fr 1fr}}
+.fields{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+label.f{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted);min-width:0}
+input,select{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;width:100%;min-width:0}
+input.num{font-family:var(--f-num)}
+input[type=date]{-webkit-appearance:none;appearance:none;display:block;min-height:42px;font-size:15px;padding:8px 6px}
+input[type=date]::-webkit-date-and-time-value{text-align:left}
+input[type=date]::-webkit-calendar-picker-indicator{margin-left:2px}
+.card .fields{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr)}
+label.f.wide{grid-column:1 / -1}
+.ac{position:relative;display:block}
+.ac-list{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:20;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 18px rgba(0,0,0,.15);max-height:260px;overflow:auto;display:flex;flex-direction:column}
+.ac-list[hidden]{display:none}
+.ac-item{all:unset;box-sizing:border-box;padding:10px 12px;font-size:15px;color:var(--ink);cursor:pointer;display:flex;gap:10px;border-bottom:1px solid var(--line)}
+.ac-item:last-child{border-bottom:none}
+.ac-item b{font-family:var(--f-num);min-width:64px}
+.ac-item:hover,.ac-item.on{background:var(--accent-soft)}
+.ac-empty{padding:10px 12px;font-size:13px;color:var(--muted)}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+button{font:inherit;cursor:pointer;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:8px 12px}
+button.ghost{border-color:transparent;color:var(--muted);padding:4px 8px;font-size:13px}
+button.ghost:hover{color:var(--crit)}
+.links{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}
+a{color:var(--accent);font-size:13px}
+.pill{display:inline-block;padding:1px 9px;border-radius:999px;font-size:12px;font-weight:700;font-family:var(--f-body);white-space:nowrap}
+.pill.good{background:var(--good-soft);color:var(--good)} .pill.warn{background:var(--warn-soft);color:var(--warn)} .pill.crit{background:var(--crit-soft);color:var(--crit)} .pill.none{background:var(--bg);color:var(--muted)}
+.callout{border-radius:10px;padding:10px 12px;font-size:14px}
+.callout.crit{background:var(--crit-soft);color:var(--crit)} .callout.warn{background:var(--warn-soft);color:var(--warn)} .callout.good{background:var(--good-soft);color:var(--good)}
+/* pledge cards */
+.cards{display:grid;grid-template-columns:1fr;gap:12px}
+@media (min-width:720px){.cards{grid-template-columns:1fr 1fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-left:5px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:10px}
+.card.good{border-left-color:var(--good)} .card.warn{border-left-color:var(--warn)} .card.crit{border-left-color:var(--crit)}
+.card-head{all:unset;box-sizing:border-box;display:flex;justify-content:space-between;align-items:center;gap:8px;cursor:pointer;width:100%;min-height:36px}
+.card-head:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px}
+.ch-l{display:flex;flex-direction:column;gap:2px;min-width:0}
+.ch-sum{font-size:13px;color:var(--muted);font-family:var(--f-num);overflow-wrap:anywhere}
+.ch-r{display:flex;align-items:center;gap:8px;flex-shrink:0}
+.chev{font-size:16px;color:var(--muted);transition:transform .15s}
+.card-head[aria-expanded="true"] .chev{transform:rotate(180deg)}
+.card-body{display:flex;flex-direction:column;gap:10px}
+.repay{border-top:1px dashed var(--line);padding-top:10px;display:flex;flex-direction:column;gap:8px}
+.rp-title{font-weight:700;font-size:14px}
+.rp-list{display:flex;flex-direction:column;gap:4px}
+.rp-row{display:grid;grid-template-columns:auto 1fr 1fr auto;gap:8px;align-items:center;font-size:13px;background:var(--bg);border-radius:8px;padding:6px 8px}
+.rp-row .ghost{padding:2px 6px}
+.card-tools{display:flex;gap:8px;flex-wrap:wrap}
+.card-head b{font-size:15px}
+.kv{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;font-size:13px}
+.kv div{display:flex;justify-content:space-between;gap:6px;border-bottom:1px dashed var(--line);padding-bottom:3px}
+.kv span:first-child{color:var(--muted)}
+.ratio{font-size:22px;font-weight:600}
+/* tables */
+.tbl-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th{font-size:12px;font-weight:500;color:var(--muted);background:var(--bg)}
+th:first-child,td:first-child{text-align:left;white-space:normal}
+.result{background:var(--accent-soft);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:4px}
+.result .big{font-size:28px;font-weight:600;color:var(--accent)}
+ol.steps,ul.plain{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px;font-size:14px}
+.src{font-size:12px;color:var(--muted);display:flex;flex-direction:column;gap:2px}
+.check{display:flex;gap:8px;align-items:center;font-size:14px;color:var(--ink);grid-column:1 / -1}
+.check input{width:20px;height:20px}
+svg{width:100%;height:auto}
+svg text{fill:var(--muted);font-family:var(--f-num);font-size:11px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+.badge.off{background:var(--warn-soft);color:var(--warn);border-radius:999px;padding:2px 8px;font-weight:700;margin-left:6px}
+textarea{font:inherit;font-size:14px;width:100%;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);padding:8px}
+.login{position:fixed;inset:0;z-index:60;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:20px;overflow:auto}
+.login[hidden]{display:none!important}
+.login-box{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:22px;max-width:380px;width:100%;display:grid;gap:12px}
+.login-box h1{margin:0;font-size:22px}
+.login-box input{font:inherit;font-size:16px;width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink)}
+.login-box .f{display:grid;gap:4px;font-size:14px;color:var(--muted)}
+.btnrow{display:flex;gap:8px;flex-wrap:wrap}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700}
+.err{color:var(--crit);margin:0;font-size:14px;min-height:1em}
+.empty-hint{background:var(--accent-soft);border-radius:10px;padding:12px 14px;margin:0 0 12px}
+</style>
+</head>
+<body>
+<div class="login" id="login" hidden>
+  <div class="login-box">
+    <h1>質押維持率試算</h1>
+    <p class="note" style="margin:0">用穩穩存、黃金屋同一組 Email 登入。質押資料存在你的雲端帳號，手機、電腦共用；登入過一次之後，沒有網路也能打開。</p>
+    <label class="f">Email<input id="lgEmail" type="email" autocomplete="username" inputmode="email"></label>
+    <label class="f">密碼<input id="lgPw" type="password" autocomplete="current-password"></label>
+    <p class="err" id="lgErr"></p>
+    <div class="btnrow"><button id="lgIn" type="button" class="primary">登入</button><button id="lgUp" type="button">註冊新帳號</button></div>
+  </div>
+</div>
+<header class="top">
+  <div class="top-inner">
+    <div class="title-row">
+      <h1>質押維持率試算</h1>
+      <span class="badge">元大證金 ・ 追繳線 <span class="num" id="callBadge">140</span>%<span class="badge off" id="offTag" hidden>離線中</span></span>
+    </div>
+    <nav class="tabs" aria-label="分頁">
+      <a href="#overview" data-view="overview">總覽</a>
+      <a href="#pledges" data-view="pledges">每筆質押</a>
+      <a href="#minimum" data-view="minimum">最低股價</a>
+      <a href="#repay" data-view="repay">還款試算</a>
+      <a href="#call" data-view="call">追繳說明</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <!-- 總覽 -->
+  <section class="view" id="v-overview">
+    <div class="panel hero" id="hero"></div>
+    <div id="alert"></div>
+    <div class="stats" id="stats"></div>
+    <div class="panel">
+      <div class="panel-head"><h2>股價</h2><span class="sub" id="asof"></span></div>
+      <div class="fields" id="pxFields"></div>
+      <div class="links"><span id="pxLinks" class="links"></span><button id="usePub" type="button">改回自動更新的股價</button></div>
+      <p class="note">全部上市櫃股票的收盤價每個交易日 16:00 左右自動更新（資料來源：證交所、櫃買中心，經 GitHub 整理）；你新增的任何質押標的都會用最新收盤價。這裡只列出有質押（張數大於 0）的擔保品。自行輸入股價後，所有分頁會立即重算。</p>
+    </div>
+    <details class="panel">
+      <summary><b>計算設定</b> <span class="sub">年利率、追繳線、警戒線</span></summary>
+      <div class="fields">
+        <label class="f" for="rate">年利率（%）<input id="rate" class="num" type="number" inputmode="decimal" step="0.01" min="0"></label>
+        <label class="f" for="call">追繳線（%）<input id="call" class="num" type="number" inputmode="decimal" step="1" min="100"></label>
+        <label class="f" for="warn">警戒線（%）<input id="warn" class="num" type="number" inputmode="decimal" step="1" min="100"></label>
+        <label class="f" for="calcDate">計算日期<input id="calcDate" type="date"></label>
+      </div>
+      <p class="note">元大證金的整戶擔保維持率低於追繳線 140% 時會發出追繳通知。警戒線是自訂的提前提醒門檻。利息按日計算：借款 × 年利率 × 天數 ÷ 365，假設自起始日起未繳息。</p>
+    </details>
+    <details class="panel" id="acctPanel">
+      <summary><b>帳號與資料</b> <span class="sub" id="acctSub"></span></summary>
+      <p class="note" id="cloudStatus">質押資料：尚未登入</p>
+      <p class="note" id="acctInfo"></p>
+      <label class="f" for="mvCode">匯入搬家碼<textarea id="mvCode" rows="3" placeholder="貼上 Claude 給你的搬家碼（以 {&quot;app&quot;:&quot;pledge&quot; 開頭）"></textarea></label>
+      <div class="btnrow" style="margin-top:8px"><button id="mvGo" type="button">匯入</button><button id="logout" type="button">登出</button></div>
+      <p class="note" id="mvMsg"></p>
+    </details>
+  </section>
+
+  <!-- 每筆質押 -->
+  <section class="view" id="v-pledges">
+    <div class="panel-head">
+      <h2>每筆質押 <span class="sub" id="cloudBadge"></span></h2>
+      <span class="card-tools"><button id="expandAll" type="button" class="ghost">全部展開</button><button id="collapseAll" type="button" class="ghost">全部收合</button><button id="addRow" type="button">新增一筆</button></span>
+    </div>
+    <div id="emptyHint"></div>
+    <div class="cards" id="cards"></div>
+    <div class="panel" id="pledgeSum"></div>
+  </section>
+
+  <!-- 最低股價 -->
+  <section class="view" id="v-minimum">
+    <div class="panel">
+      <h2>整戶不被追繳的最低股價</h2>
+      <p class="note" id="minNote"></p>
+      <div class="tbl-wrap"><table id="minTbl"></table></div>
+    </div>
+    <div class="panel">
+      <h2>兩檔一起下跌時的整戶維持率</h2>
+      <svg id="chart" viewBox="0 0 360 220" role="img" aria-label="兩檔等比例下跌時的整戶維持率"></svg>
+      <p class="note">橫軸為兩檔相對目前股價的跌幅；紅線為追繳線，黃線為警戒線。</p>
+    </div>
+  </section>
+
+  <!-- 還款試算 -->
+  <section class="view" id="v-repay">
+    <div class="panel">
+      <h2>指定股價，要還多少才不被追繳</h2>
+      <div class="fields" id="sxFields"></div>
+      <div class="result" id="scenario"></div>
+      <div class="tbl-wrap"><table id="scenarioTbl"></table></div>
+    </div>
+    <div class="panel">
+      <h2>每月還款試算</h2>
+      <div class="fields">
+        <label class="f" for="mPay">每月還款（元）<input id="mPay" class="num" type="number" inputmode="numeric" step="1000" min="0"></label>
+        <label class="f" for="mCount">還款月數<input id="mCount" class="num" type="number" inputmode="numeric" step="1" min="1" max="60"></label>
+        <label class="check" for="payInt"><input id="payInt" type="checkbox">利息每月另外繳清</label>
+      </div>
+      <div class="tbl-wrap"><table id="planTbl"></table></div>
+      <p class="note">股價固定為總覽頁的股價。還款視為償還本金，每月同一天還款；未勾選時利息持續累計並計入負債。</p>
+    </div>
+  </section>
+  <!-- 追繳說明 -->
+  <section class="view" id="v-call">
+    <div class="panel" id="callNow"></div>
+    <div class="panel">
+      <h2>元大證金的追繳規則</h2>
+      <ul class="plain">
+        <li><b>追繳線 140%：</b>元大證金要求整戶擔保維持率不得低於 140%，比一般券商常見的 130% 更嚴格。</li>
+        <li><b>以整戶計算：</b>看的是全部擔保品市值 ÷（全部借款＋利息），單一筆偏低不會單獨追繳。</li>
+        <li><b>補繳期限 3 個營業日：</b>整戶擔保維持率低於 140% 時啟動追繳，收到通知後須在 3 個營業日內補提擔保品或補繳差額（股票借款的規定；一般融資買進是 130%、2 個營業日）。也有使用者分享元大證金以 APP 控管、彈性時間不多，實際期限以通知為準。</li>
+        <li><b>未補足就處分：</b>3 個營業日內沒補足，且整戶維持率仍低於 140%，次一營業日起會在市場上強制賣出擔保品（斷頭）。</li>
+        <li><b>券商可能提前提醒：</b>近期部分券商在整戶維持率低於 150% 時就會通知客戶注意。</li>
+      </ul>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><h2>回到 140% 以上就沒事了嗎？</h2><span class="pill warn">重要</span></div>
+      <p style="margin:0">收到追繳通知後，如果 3 個營業日內股價回升、維持率回到 140% 以上：</p>
+      <ol class="steps">
+        <li><b>暫時不會被處分：</b>到期時維持率在 140% 以上，就不會被強制賣出，當下也可以先不匯款。</li>
+        <li><b>但追繳紀錄還在：</b>回到 140% 只是「及格」，不會撤銷追繳紀錄。要撤銷只有兩種方式：
+          <ul class="plain" style="margin-top:4px">
+            <li>主動補足通知單上要求的差額（現金或追加股票）。</li>
+            <li>股價上漲，讓維持率回到「取消追繳門檻」。一般券商是 166%，元大證金通常設在 <b>180%</b>，以你的合約為準。</li>
+          </ul>
+        </li>
+        <li><b>沒有第二次緩衝期：</b>紀錄還沒撤銷時，只要任何一天收盤又跌破 140%，不會再給新的 3 天，必須當天下午就補足；來不及的話，次一營業日開盤就可能被處分。</li>
+      </ol>
+      <div class="callout warn">如果維持率回到 140% 出頭、但還不到 180%，等於處在容錯率很低的狀態。手邊有閒置資金時，建議補足通知單上的差額，讓追繳紀錄正式撤銷，把 3 天的緩衝期「買回來」。</div>
+    </div>
+    <div class="panel">
+      <h2>補繳的細節</h2>
+      <ul class="plain">
+        <li>可以補提股票（有價證券）當擔保品，或補繳現金差額。</li>
+        <li>補提的擔保品也可以是別人名下的股票，但要附上所有人的戶籍資料、來源證明和同意書。</li>
+        <li><b>除息也會拉低維持率：</b>除息當天股價（市值）下降，維持率可能瞬間掉一截。00400A 是月配息，除息前要先試算。</li>
+      </ul>
+      <p class="note">本區與上方「追繳規則」的期限、處分條件，整理自你提供的 Gemini 對話（2026/11/6 建立，Gemini 引用元大證金、永豐金證券、新光證券等資料）。Gemini 可能提供不準確的資訊，180% 取消門檻等細節請向元大證金確認。</p>
+    </div>
+    <div class="panel">
+      <h2>跌破 140% 時怎麼補</h2>
+      <ol class="steps">
+        <li><b>還款（最有效）：</b>匯款償還部分借款。還 1 元，借款就少 1 元。</li>
+        <li><b>補擔保品：</b>增加股票擔保品。補 1 元市值只能撐住約 0.71 元借款，需要的金額比還款多 4 成。</li>
+        <li><b>賣出部分擔保品還款：</b>用賣股所得償還借款。</li>
+      </ol>
+      <div class="tbl-wrap"><table id="dropTbl"></table></div>
+      <p class="note">以目前股價為基準，兩檔一起下跌時，要回到 140% 需要的金額。</p>
+    </div>
+    <div class="panel">
+      <h2>到期與展延</h2>
+      <ul class="plain">
+        <li>證金與券商的借款一般為 6 個月一期，到期前會通知；利息通常每 6 個月結算一次。</li>
+        <li>展延時只需繳清累積的利息，不需還本金，但元大證金要求整戶維持率在 <b>140% 以上</b>才能展延。</li>
+        <li>一般最多展延 2 次，合計 18 個月，屆滿須結清或辦理借新還舊。</li>
+      </ul>
+      <div class="tbl-wrap"><table id="dueTbl"></table></div>
+      <p class="note">到期日以起始日加 6 個月推算，僅供參考；實際到期日與展延條件以元大證金契約和通知為準。</p>
+    </div>
+    <div class="panel src">
+      <b>資料來源</b>
+      <a href="https://uptogo.com.tw/?p=1744975" target="_blank" rel="noopener">uptogo：股票借貸的維持率與追繳（元大證金要求 140%）</a>
+      <a href="https://uptogo.com.tw/?p=1745209" target="_blank" rel="noopener">uptogo：各證金與券商借貸條件、展延規定</a>
+      <a href="https://www.dcard.tw/f/stock/p/253088952/b/1" target="_blank" rel="noopener">Dcard：銀行與元大證金質押的差異（使用者分享）</a>
+      <a href="https://share.gemini.google/9IQyM86Bty4K" target="_blank" rel="noopener">你提供的 Gemini 對話：元大證金維持率規定</a>
+      <a href="https://money.udn.com/money/story/5613/9680846" target="_blank" rel="noopener">經濟日報：券商將維持率預警線拉高到 150%</a>
+      <span>以上為整理之一般資訊，不是元大證金官方說明；請以元大證金的契約、通知與客服說明為準。</span>
+    </div>
+  </section>
+</main>
+
+<script>
+/* 擔保品清單：新增標的時在這裡加一列，並在 prices 那一行加上價格 */
+const SYMBOLS = [
+  {code:"00403A", name:"主動統一升級50",   yahoo:"00403A.TW", scen:5.5},
+  {code:"00400A", name:"主動國泰動能高息", yahoo:"00400A.TW", scen:7.5},
+  {code:"5289",   name:"宜鼎",             yahoo:"5289.TWO",  scen:null},
+  {code:"3037",   name:"欣興",             yahoo:"3037.TW",   scen:null}
+];
+const PRICES = {prices:{},asof:"",source:""};
+let UNI = (()=>{ try{ const u=JSON.parse(localStorage.getItem("pledge.uni")||"null"); if(u&&u.d) return u; }catch(e){} return {asof:"",d:{}}; })();
+const BASE = SYMBOLS.map(s=>s.code);
+const nameOf = code => ((UNI.d||{})[code]||[])[0] || (SYMBOLS.find(s=>s.code===code)||{}).name || "";
+const pubPx = code => ((UNI.d||{})[code]||[])[1] ?? (PRICES.prices||{})[code] ?? 0;
+const scenPx = code => { const s=SYMBOLS.find(x=>x.code===code); return (s&&s.scen!=null)? s.scen : Math.round(pubPx(code)*0.7*100)/100; };
+const heldCodes = () => [...new Set(S.pledges.filter(p=>p.sym && +p.lots>0).map(p=>p.sym))];
+const trackedCodes = () => [...new Set([...BASE, ...S.pledges.map(p=>p.sym)])].filter(Boolean);
+function ensurePx(){ trackedCodes().forEach(c=>{ if(S.px[c]==null) S.px[c]=pubPx(c); if(S.spx[c]==null) S.spx[c]=scenPx(c); }); }
+const DEFAULTS = {
+  calcDate: null, rate: 3.92, call: 140, warn: 150,
+  px: Object.fromEntries(SYMBOLS.map(s=>[s.code, pubPx(s.code)])),
+  spx: Object.fromEntries(SYMBOLS.map(s=>[s.code, s.scen ?? Math.round(pubPx(s.code)*0.7*100)/100])),
+  mPay: 20000, mCount: 6, payInt: false,
+  pledges: []
+};
+let KEY = (()=>{ try{ const u=localStorage.getItem("pledge.lastuid"); if(u) return "pledge.v1."+u; }catch(e){} return "pledge.v1.local"; })();   // 登入後改成 pledge.v1.<uid>：每個帳號在這台裝置各存一份
+let S;
+const OPEN=new Set();
+function todayStr(){ const d=new Date(); const z=n=>String(n).padStart(2,"0"); return d.getFullYear()+"-"+z(d.getMonth()+1)+"-"+z(d.getDate()); }
+function load(){
+  S=null;
+  try{ const raw=localStorage.getItem(KEY); if(raw){ S=Object.assign(structuredClone(DEFAULTS), JSON.parse(raw)); } }catch(e){}
+  if(!S) S=structuredClone(DEFAULTS);
+  S.px=Object.assign({},DEFAULTS.px,S.px); S.spx=Object.assign({},DEFAULTS.spx,S.spx);
+  if(S.priceAsOf!==UNI.asof){ S.px={}; S.priceAsOf=UNI.asof; }
+  ensurePx();
+  S.calcDate=todayStr();
+}
+function save(){ try{ const {calcDate,...rest}=S; localStorage.setItem(KEY, JSON.stringify(rest)); }catch(e){} if(typeof cloudSaveSoon==="function") cloudSaveSoon(); }
+
+/* ---------- pure calculations ---------- */
+const DAY=86400000;
+const toUTC=s=>{ const [y,m,d]=s.split("-").map(Number); return Date.UTC(y,m-1,d); };
+const days=(a,b)=>Math.max(0,Math.round((toUTC(b)-toUTC(a))/DAY));
+function addMonths(s,n){ const [y,m,d]=s.split("-").map(Number); const t=new Date(Date.UTC(y,m-1+n,1)); const last=new Date(Date.UTC(t.getUTCFullYear(),t.getUTCMonth()+1,0)).getUTCDate(); t.setUTCDate(Math.min(d,last)); return t.toISOString().slice(0,10); }
+/* 還款：本金減少後，之後的利息改用剩餘本金計算；繳利息會從累計利息扣掉 */
+function accrue(p,today,r){
+  const L0=+p.loan||0; let cur=L0, t=p.start, acc=0, paidI=0, repaidP=0;
+  const list=(p.repays||[]).filter(x=>x&&x.date&&x.date<=today).slice().sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0);
+  for(const x of list){ if(x.date>t){ acc+=cur*r*days(t,x.date)/365; t=x.date; } const pp=Math.min(cur,+x.principal||0); cur-=pp; repaidP+=pp; paidI+=(+x.interest||0); }
+  acc+=cur*r*days(t,today)/365;
+  return {cur, repaidP, paidI, interest:Math.max(0,acc-paidI)};
+}
+function suggestInterest(p,date,principal,r){
+  const list=(p.repays||[]).filter(x=>x.date<=date).map(x=>x.date).sort(); const from=list.length&&list[list.length-1]>p.start?list[list.length-1]:p.start;
+  return Math.round((+principal||0)*r*days(p.start,date)/365);
+}
+function compute(st, px){
+  px=px||st.px; const r=st.rate/100;
+  const rows=st.pledges.map(p=>{
+    const dd=days(p.start,st.calcDate), value=p.lots*1000*(px[p.sym]||0);
+    const a=accrue(p,st.calcDate,r);
+    return {...p, loan0:+p.loan||0, loan:a.cur, repaidP:a.repaidP, paidI:a.paidI, days:dd, interest:a.interest, value, ratio:a.cur>0? value/(a.cur+a.interest)*100 : null};
+  });
+  const loan=rows.reduce((s,x)=>s+x.loan,0), interest=rows.reduce((s,x)=>s+x.interest,0);
+  const sh={}; rows.forEach(x=>{ sh[x.sym]=(sh[x.sym]||0)+x.lots*1000; });
+  const held=[...new Set(rows.filter(x=>x.lots>0).map(x=>x.sym))];
+  const value=held.reduce((s,c)=>s+sh[c]*(px[c]||0),0), debt=loan+interest;
+  return {rows, loan, interest, debt, value, sh, held, ratio:debt>0? value/debt*100 : null};
+}
+const ceil2=x=>Math.ceil(x*100-1e-9)/100;
+function minPrices(c,st,th){
+  const need=c.debt*th/100, f=c.value>0? need/c.value : 0;
+  const eq={}, only={};
+  c.held.forEach(code=>{ eq[code]=ceil2(st.px[code]*f); const others=c.value-c.sh[code]*st.px[code]; only[code]=ceil2((need-others)/c.sh[code]); });
+  return {need, drop:1-f, eq, only};
+}
+function plan(c,st){
+  const r=st.rate/100; let P=c.loan, I=st.payInt?0:c.interest, d=st.calcDate; const out=[];
+  for(let i=1;i<=st.mCount;i++){
+    const nd=addMonths(st.calcDate,i), acc=P*r*days(d,nd)/365; d=nd;
+    I = st.payInt? 0 : I+acc;
+    P=Math.max(0,P-st.mPay);
+    const debt=P+I;
+    out.push({date:nd, debt, ratio:debt>0?c.value/debt*100:null, t:minPrices({...c,debt},st,st.call)});
+  }
+  return out;
+}
+
+/* ---------- formatting ---------- */
+const fm=n=>Math.round(n).toLocaleString("zh-TW");
+const fp=n=>n==null||!isFinite(n)?"—":n.toFixed(2)+"%";
+const f2=n=>n==null||!isFinite(n)?"—":(n<=0?"0.00":n.toFixed(2));
+const pct=n=>(n*100).toFixed(1)+"%";
+const dropTxt=d=>d<0?"需回升 "+pct(-d):"跌 "+pct(d);
+function level(r){ if(r==null) return "none"; if(r<S.call) return "crit"; if(r<S.warn) return "warn"; return "good"; }
+const LABEL={good:"安全",warn:"接近追繳",crit:"已達追繳",none:"無借款"};
+const pill=r=>{ const l=level(r); return `<span class="pill ${l}">${LABEL[l]}</span>`; };
+const heldHead=c=>c.held.join(" / ");
+const heldVals=(c,obj)=>c.held.map(k=>f2(obj[k])).join(" / ");
+const symName=nameOf;
+const esc=s=>String(s).replace(/[&<>"]/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[ch]));
+const symLabel=code=>code?code+(nameOf(code)?" "+nameOf(code):""):"";
+function searchStocks(q){
+  q=q.trim().toUpperCase(); if(!q) return [];
+  const d=UNI.d||{}, codes=Object.keys(d), out=[], seen=new Set();
+  const add=c=>{ if(!seen.has(c)){ seen.add(c); out.push(c); } };
+  codes.filter(c=>c===q).forEach(add);
+  codes.filter(c=>c.startsWith(q)).sort((a,b)=>a.length-b.length||a.localeCompare(b)).forEach(add);
+  codes.filter(c=>(d[c][0]||"").toUpperCase().includes(q)).forEach(add);
+  return out.slice(0,8);
+}
+
+/* ---------- render ---------- */
+const $=id=>document.getElementById(id);
+function buildPriceInputs(){
+  ensurePx(); const T=heldCodes(); $("pxFields").dataset.codes=T.join(",");
+  $("pxFields").innerHTML=T.map(c=>`<label class="f" for="px_${c}"><span>${esc(symLabel(c))}</span><input id="px_${c}" data-code="${c}" class="num" type="number" inputmode="decimal" step="0.01" min="0" value="${S.px[c]}"></label>`).join("");
+  $("pxLinks").innerHTML=T.map(c=>`<a href="https://tw.stock.yahoo.com/quote/${c}" target="_blank" rel="noopener">${c} 行情</a>`).join("");
+  $("sxFields").innerHTML=T.map(c=>`<label class="f" for="sx_${c}">${esc(symLabel(c))}<input id="sx_${c}" data-code="${c}" class="num" type="number" inputmode="decimal" step="0.01" min="0" value="${S.spx[c]}"></label>`).join("");
+}
+function render(){
+  const c=compute(S), t=minPrices(c,S,S.call), w=minPrices(c,S,S.warn), lv=level(c.ratio);
+  $("callBadge").textContent=S.call;
+  if($("pxFields").dataset.codes!==heldCodes().join(",")) buildPriceInputs();
+  if(!heldCodes().length) $("pxFields").innerHTML=`<p class="note">目前沒有質押擔保品。到「每筆質押」新增標的並填上張數後，這裡會列出它的股價。</p>`;
+
+  // 總覽
+  $("hero").className="panel hero "+lv;
+  $("hero").innerHTML=`<span class="k">整戶擔保維持率（含利息）</span><span class="v num">${fp(c.ratio)}</span>
+    <span>${pill(c.ratio)} <span class="sub">追繳線 ${S.call}%・警戒線 ${S.warn}%</span></span>`;
+  $("alert").innerHTML = lv==="crit" ? `<div class="callout crit">整戶已低於追繳線 ${S.call}%，需補繳約 <b class="num">${fm(c.debt-c.value/(S.call/100))}</b> 元（還款）才能回到 ${S.call}%。</div>`
+    : lv==="warn" ? `<div class="callout warn">整戶低於警戒線 ${S.warn}%，擔保品再一起跌 <b class="num">${pct(t.drop)}</b> 就會被追繳。</div>` : "";
+  const need140=Math.max(0,c.debt-c.value/(S.call/100)), need150=Math.max(0,c.debt-c.value/(S.warn/100));
+  $("stats").innerHTML=`
+    ${need140>0
+      ? `<div class="stat danger" role="alert"><span class="k">🚨 已低於 ${S.call}%・需還款</span><span class="v num">${fm(need140)} 元</span><span class="d">還這個金額才能回到 ${S.call}%（約 3 個營業日內補繳，以元大證金通知為準）</span></div>`
+      : `<div class="stat"><span class="k">距 ${S.call}% 需還款</span><span class="v num">0</span><span class="d">目前不需還款・可再跌 ${fm(c.value-c.debt*S.call/100)} 元市值</span></div>`}
+    <div class="stat"><span class="k">距追繳可承受跌幅</span><span class="v num">${pct(t.drop)}</span><span class="d">擔保品等比例</span></div>
+    <div class="stat"><span class="k">追繳時最低股價</span><span class="v num">${heldVals(c,t.eq)}</span><span class="d">${heldHead(c)}</span></div>
+    <div class="stat"><span class="k">擔保品市值</span><span class="v num">${fm(c.value)}</span><span class="d num">${c.held.map(k=>k+" "+fm(c.sh[k]/1000)+"張").join("・")}</span></div>
+    <div class="stat"><span class="k">借款＋利息</span><span class="v num">${fm(c.debt)}</span><span class="d num">利息 ${fm(c.interest)}</span></div>
+    <div class="stat"><span class="k">距 ${S.warn}% 需還款</span><span class="v num">${fm(need150)}</span><span class="d">${need150>0?"回到警戒線以上":"目前不需還款"}</span></div>`;
+  $("asof").textContent="更新："+(UNI.asof?UNI.asof.replaceAll("-","/")+" 收盤":"—")+(UNI.live?"":(UNI.asof?"（離線，上次的資料）":""));
+
+  // 每筆質押
+  const cards=$("cards");
+  if(cards.dataset.ver!==String(S._ver||0)+":"+S.pledges.length){
+    cards.dataset.ver=String(S._ver||0)+":"+S.pledges.length;
+    cards.innerHTML=S.pledges.map((p,i)=>`<article class="card" id="cd${i}">
+      <button type="button" class="card-head" data-tog="${i}" aria-expanded="${OPEN.has(i)}" aria-controls="cb${i}">
+        <span class="ch-l"><b>第 ${i+1} 筆</b><span class="ch-sum" id="sm${i}"></span></span>
+        <span class="ch-r"><span id="pl${i}"></span><span class="chev" aria-hidden="true">▾</span></span>
+      </button>
+      <div class="card-body" id="cb${i}"${OPEN.has(i)?"":" hidden"}>
+      <div class="fields">
+        <label class="f wide" for="sy${i}">標的（輸入代號或名稱搜尋）<span class="ac"><input type="text" id="sy${i}" data-i="${i}" data-ac="1" value="${esc(symLabel(p.sym))}" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="例如 2330 或 台積電" role="combobox" aria-expanded="false" aria-controls="acl${i}"><span class="ac-list" id="acl${i}" role="listbox" hidden></span></span></label>
+        <label class="f" for="st${i}">起始日<input type="date" id="st${i}" data-i="${i}" data-k="start" value="${p.start}"></label>
+        <label class="f" for="lo${i}">張數<input type="number" inputmode="numeric" class="num" id="lo${i}" data-i="${i}" data-k="lots" value="${p.lots}" min="0" step="1"></label>
+        <label class="f wide" for="ln${i}">原借款金額<input type="number" inputmode="numeric" class="num" id="ln${i}" data-i="${i}" data-k="loan" value="${p.loan}" min="0" step="1000"></label>
+      </div>
+      <div class="kv">
+        <div><span>天數</span><span class="num" id="dd${i}"></span></div>
+        <div><span>每日利息</span><span class="num" id="di${i}"></span></div>
+        <div><span>累計利息</span><span class="num" id="in${i}"></span></div>
+        <div><span>每月利息</span><span class="num" id="mi${i}"></span></div>
+        <div><span>已還本金</span><span class="num" id="rp${i}"></span></div>
+        <div><span>剩餘本金</span><span class="num" id="cu${i}"></span></div>
+        <div><span>已繳利息</span><span class="num" id="pi${i}"></span></div>
+        <div><span>擔保品市值</span><span class="num" id="va${i}"></span></div>
+        <div><span>維持率</span><span class="num ratio" id="ra${i}"></span></div>
+      </div>
+      <div class="repay">
+        <div class="rp-title">還款紀錄</div>
+        <div class="rp-list" id="rpl${i}"></div>
+        <div class="fields">
+          <label class="f wide" for="rpd${i}">還款日期<input type="date" id="rpd${i}" data-rp="${i}" value="${todayStr()}"></label>
+          <label class="f" for="rpp${i}">還本金<input type="number" inputmode="numeric" class="num" id="rpp${i}" data-rp="${i}" min="0" step="1000" placeholder="0"></label>
+          <label class="f" for="rpi${i}">繳利息<input type="number" inputmode="numeric" class="num" id="rpi${i}" data-rp="${i}" min="0" step="1" placeholder="0"></label>
+        </div>
+        <p class="note" id="rph${i}">還本金時，通常要一併繳這部分本金從起始日起算的利息；只繳利息、不還本金也可以記錄。</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" data-rp-add="${i}">新增還款</button><button type="button" class="ghost" data-rp-sug="${i}">帶入建議利息</button></div>
+      </div>
+      <div style="text-align:right"><button class="ghost" type="button" data-del="${i}">刪除這筆</button></div>
+      </div>
+    </article>`).join("");
+  }
+  c.rows.forEach((x,i)=>{
+    const daily=x.loan*S.rate/100/365;
+    $("dd"+i).textContent=x.days; $("in"+i).textContent=fm(x.interest);
+    $("di"+i).textContent=daily.toLocaleString("zh-TW",{minimumFractionDigits:2,maximumFractionDigits:2});
+    $("mi"+i).textContent=fm(daily*30);
+    $("va"+i).textContent=fm(x.value); $("ra"+i).textContent=fp(x.ratio);
+    $("sm"+i).textContent = x.sym ? `${symLabel(x.sym)}・${fm(x.lots)} 張・借 ${fm(x.loan)}${x.repaidP>0?"（已還 "+fm(x.repaidP)+"）":""}${x.ratio!=null?"・"+fp(x.ratio):""}` : "尚未輸入標的";
+    $("rp"+i).textContent=fm(x.repaidP); $("cu"+i).textContent=fm(x.loan); $("pi"+i).textContent=fm(x.paidI);
+    { const rl=(S.pledges[i].repays||[]).map((r,j)=>({r,j})).sort((a,b)=>a.r.date<b.r.date?-1:1);
+      $("rpl"+i).innerHTML = rl.length ? rl.map(({r,j})=>`<div class="rp-row"><span class="num">${r.date.replaceAll("-","/")}</span><span>本金 <b class="num">${fm(r.principal)}</b></span><span>利息 <b class="num">${fm(r.interest)}</b></span><button type="button" class="ghost" data-rp-del="${i}:${j}">刪除</button></div>`).join("") : `<p class="note">尚無還款紀錄</p>`; }
+    if(!x.sym){ $("pl"+i).innerHTML=`<span class="pill none">請輸入標的</span>`; } else { const l=level(x.ratio); const tx={good:"單筆充足",warn:"單筆偏低",crit:`單筆低於${S.call}%`,none:"無借款"}[l]; $("pl"+i).innerHTML=`<span class="pill ${l==="crit"?"warn":l}">${tx}</span>`; }
+    $("cd"+i).className="card "+(level(x.ratio)==="crit"?"warn":level(x.ratio));
+  });
+  $("pledgeSum").innerHTML=`<div class="panel-head"><h2>整戶合計</h2>${pill(c.ratio)}</div>
+    <div class="kv">
+      <div><span>擔保品</span><span class="num">${c.held.map(k=>fm(c.sh[k]/1000)).join(" + ")} 張</span></div>
+      <div><span>擔保品市值</span><span class="num">${fm(c.value)}</span></div>
+      <div><span>借款本金</span><span class="num">${fm(c.loan)}</span></div>
+      <div><span>累計利息</span><span class="num">${fm(c.interest)}</span></div>
+      <div><span>每日利息</span><span class="num">${(c.loan*S.rate/100/365).toLocaleString("zh-TW",{minimumFractionDigits:2,maximumFractionDigits:2})}</span></div>
+      <div><span>每月利息（30天）</span><span class="num">${fm(c.loan*S.rate/100/365*30)}</span></div>
+      <div><span>借款＋利息</span><span class="num">${fm(c.debt)}</span></div>
+      <div><span>整戶維持率</span><span class="num">${fp(c.ratio)}</span></div>
+    </div><p class="note">天數與利息以你打開頁面當天的日期自動計算，每天會自動往後加；頁面跨日一直開著時，重新整理即可。元大證金以整戶擔保維持率判斷追繳；每筆維持率供參考。</p>`;
+
+  // 最低股價
+  $("minNote").textContent=`以目前股價（${c.held.map(k=>k+" "+S.px[k]).join("、")}）為基準。整戶要守住 ${S.call}%，擔保品市值至少要 ${fm(t.need)} 元。`;
+  $("minTbl").innerHTML=`<thead><tr><th>情境</th><th>追繳線 ${S.call}%</th><th>警戒線 ${S.warn}%</th></tr></thead><tbody>
+    <tr><td>全部擔保品一起跌<br><span class="sub">${heldHead(c)}</span></td><td class="num">${heldVals(c,t.eq)}<br><span class="sub">${dropTxt(t.drop)}</span></td><td class="num">${heldVals(c,w.eq)}<br><span class="sub">${dropTxt(w.drop)}</span></td></tr>
+    ${c.held.length>1?c.held.map(k=>`<tr><td>只有 ${k} 跌<br><span class="sub">其他維持目前股價</span></td><td class="num">${f2(t.only[k])}</td><td class="num">${f2(w.only[k])}</td></tr>`).join(""):""}</tbody>`;
+  drawChart(c);
+
+  // 還款試算
+  const sc=compute(S,S.spx), sv=sc.value, sr=c.debt>0?sv/c.debt*100:null;
+  const maxDebt=sv/(S.call/100), maxWarn=sv/(S.warn/100);
+  const repay=Math.max(0,c.debt-maxDebt), repayWarn=Math.max(0,c.debt-maxWarn);
+  $("scenario").innerHTML=`<span class="sub">以今天計算，守住追繳線 ${S.call}% 需要還款</span>
+    <span class="big num">${fm(repay)} 元</span>
+    <span class="sub">此價位下若不還款，整戶維持率 <span class="num">${fp(sr)}</span> ${pill(sr)}</span>`;
+  $("scenarioTbl").innerHTML=`<tbody>
+    <tr><td>擔保品市值</td><td class="num">${fm(sv)}</td></tr>
+    <tr><td>${S.call}% 時最多可負擔的借款＋利息</td><td class="num">${fm(maxDebt)}</td></tr>
+    <tr><td>目前借款＋利息</td><td class="num">${fm(c.debt)}</td></tr>
+    <tr><td>要回到警戒線 ${S.warn}% 需還款</td><td class="num">${fm(repayWarn)}</td></tr>
+    <tr><td>每晚一個月約多還（利息）</td><td class="num">${fm(c.loan*S.rate/100*30/365)}</td></tr></tbody>`;
+  const pl=plan(c,S);
+  $("planTbl").innerHTML=`<thead><tr><th>還款後</th><th>借款＋利息</th><th>整戶維持率</th><th>追繳時最低價<br>${heldHead(c)}</th></tr></thead><tbody>
+    <tr><td>現在</td><td class="num">${fm(S.payInt?c.loan:c.debt)}</td><td class="num">${fp(S.payInt?c.value/c.loan*100:c.ratio)}</td><td class="num">${heldVals(c,t.eq)}<br><span class="sub">可跌 ${pct(t.drop)}</span></td></tr>
+    ${pl.map(x=>`<tr><td class="num">${x.date.slice(2).replaceAll("-","/")}</td><td class="num">${fm(x.debt)}</td><td class="num">${fp(x.ratio)}</td><td class="num">${heldVals(c,x.t.eq)}<br><span class="sub">可跌 ${pct(x.t.drop)}</span></td></tr>`).join("")}</tbody>`;
+
+  // 追繳說明
+  const needNow=Math.max(0,c.debt-c.value/(S.call/100));
+  const p180={}; c.held.forEach(k=>p180[k]=ceil2(S.px[k]*1.8*c.debt/c.value));
+  $("callNow").innerHTML=`<div class="panel-head"><h2>你目前的狀況</h2>${pill(c.ratio)}</div>
+    <div class="kv">
+      <div><span>整戶維持率</span><span class="num">${fp(c.ratio)}</span></div>
+      <div><span>距追繳可跌</span><span class="num">${pct(Math.max(0,t.drop))}</span></div>
+      ${c.held.map(k=>`<div><span>追繳時 ${k}</span><span class="num">${f2(t.eq[k])}</span></div>`).join("")}
+      <div class="${needNow>0?"danger":""}"><span>回到 ${S.call}% 需還款</span><span class="num">${fm(needNow)}</span></div>
+      <div><span>回到 ${S.warn}% 需還款</span><span class="num">${fm(Math.max(0,c.debt-c.value/(S.warn/100)))}</span></div>
+      <div><span>回到 180% 需還款</span><span class="num">${fm(Math.max(0,c.debt-c.value/1.8))}</span></div>
+      <div><span>180% 時股價</span><span class="num">${heldVals(c,p180)}</span></div>
+    </div>`;
+  let dr="";
+  for(let k=0;k<=5;k++){ const v=c.value*(1-0.1*k), r=c.debt>0?v/c.debt*100:null;
+    dr+=`<tr><td>${k?"-"+k*10+"%":"現在"}</td><td class="num">${c.held.map(x=>f2(S.px[x]*(1-0.1*k))).join(" / ")}</td><td class="num">${fp(r)}</td><td class="num">${fm(Math.max(0,c.debt-v/(S.call/100)))}</td><td class="num">${fm(Math.max(0,c.debt*S.call/100-v))}</td></tr>`; }
+  $("dropTbl").innerHTML=`<thead><tr><th>擔保品跌幅</th><th>${heldHead(c)}</th><th>維持率</th><th>需還款</th><th>或補擔保品市值</th></tr></thead><tbody>${dr}</tbody>`;
+  $("dueTbl").innerHTML=`<thead><tr><th>#</th><th>起始日</th><th>第一次到期</th><th>展延 1 次</th><th>最長（18 個月）</th></tr></thead><tbody>${
+    S.pledges.map((p,i)=>({p,i})).filter(o=>o.p.loan>0).map(({p,i})=>`<tr><td>${i+1}</td><td class="num">${p.start.replaceAll("-","/")}</td><td class="num">${addMonths(p.start,6).replaceAll("-","/")}</td><td class="num">${addMonths(p.start,12).replaceAll("-","/")}</td><td class="num">${addMonths(p.start,18).replaceAll("-","/")}</td></tr>`).join("")}</tbody>`;
+}
+
+function drawChart(c){
+  const W=360,H=220,L=40,R=10,T=14,B=28;
+  const xs=d=>L+(d/40)*(W-L-R);
+  const ymax=Math.max(180,Math.ceil((c.ratio||0)/20)*20), ymin=80;
+  const ys=v=>T+(1-(v-ymin)/(ymax-ymin))*(H-T-B);
+  let g="";
+  for(let v=ymin; v<=ymax; v+=20){ g+=`<line x1="${L}" x2="${W-R}" y1="${ys(v)}" y2="${ys(v)}" stroke="var(--line)"/><text x="${L-5}" y="${ys(v)+4}" text-anchor="end">${v}%</text>`; }
+  for(let d=0; d<=40; d+=10){ g+=`<text x="${xs(d)}" y="${H-8}" text-anchor="middle">${d?"-"+d+"%":"現在"}</text>`; }
+  const pts=[]; for(let d=0; d<=40; d++){ pts.push([xs(d), ys(Math.max(ymin,(c.ratio||0)*(1-d/100)))]); }
+  const path="M"+pts.map(p=>p[0].toFixed(1)+","+p[1].toFixed(1)).join("L");
+  const area=path+`L${xs(40)},${ys(ymin)}L${xs(0)},${ys(ymin)}Z`;
+  const ref=(v,col,txt)=> v>=ymin&&v<=ymax?`<line x1="${L}" x2="${W-R}" y1="${ys(v)}" y2="${ys(v)}" stroke="${col}" stroke-dasharray="4 3"/><text x="${W-R}" y="${ys(v)-4}" text-anchor="end" style="fill:${col}">${txt}</text>`:"";
+  const dC=c.ratio?(1-S.call/c.ratio)*100:0;
+  const mark= dC>0&&dC<=40 ? `<circle cx="${xs(dC)}" cy="${ys(S.call)}" r="4" fill="var(--crit)"/><text x="${xs(dC)}" y="${ys(S.call)+16}" text-anchor="middle" style="fill:var(--crit)">-${dC.toFixed(1)}%</text>` : "";
+  $("chart").innerHTML=g+`<path d="${area}" fill="var(--accent-soft)"/><path d="${path}" fill="none" stroke="var(--accent)" stroke-width="2"/>`+
+    ref(S.warn,"var(--warn)",`警戒 ${S.warn}%`)+ref(S.call,"var(--crit)",`追繳 ${S.call}%`)+mark+
+    `<circle cx="${xs(0)}" cy="${ys(Math.min(ymax,c.ratio||0))}" r="4" fill="var(--accent)"/>`;
+}
+
+/* ---------- tabs ---------- */
+const VIEWS=["overview","pledges","minimum","repay","call"];
+function route(){
+  const h=location.hash.replace("#",""); const v=VIEWS.includes(h)?h:"overview";
+  VIEWS.forEach(x=>$("v-"+x).classList.toggle("on",x===v));
+  document.querySelectorAll("nav.tabs a").forEach(a=>{ if(a.dataset.view===v) a.setAttribute("aria-current","page"); else a.removeAttribute("aria-current"); });
+}
+window.addEventListener("hashchange",()=>{ route(); window.scrollTo(0,0); });
+
+/* ---------- wiring ---------- */
+const scalarIds=["calcDate","rate","call","warn","mPay","mCount"];
+function bind(){
+  scalarIds.forEach(id=>{ const el=$(id); el.value=S[id]; el.addEventListener("input",()=>{ const v=el.type==="date"?el.value:parseFloat(el.value); if(el.type==="date"? !!v : isFinite(v)){ S[id]=v; save(); render(); } }); });
+  $("pxFields").addEventListener("input",e=>{ const v=parseFloat(e.target.value); if(e.target.dataset.code&&isFinite(v)){ S.px[e.target.dataset.code]=v; save(); render(); } });
+  $("sxFields").addEventListener("input",e=>{ const v=parseFloat(e.target.value); if(e.target.dataset.code&&isFinite(v)){ S.spx[e.target.dataset.code]=v; save(); render(); } });
+  $("payInt").checked=S.payInt; $("payInt").addEventListener("change",e=>{ S.payInt=e.target.checked; save(); render(); });
+  const acShow=(el)=>{ const i=el.dataset.i, box=$("acl"+i), res=searchStocks(el.value);
+    box.innerHTML = res.length ? res.map((c,j)=>`<button type="button" class="ac-item${j===0?" on":""}" data-pick="${c}" data-i="${i}" role="option"><b>${c}</b><span>${esc(nameOf(c))}</span></button>`).join("") : (el.value.trim()?`<span class="ac-empty">找不到符合的股票</span>`:"");
+    box.hidden = !box.innerHTML; el.setAttribute("aria-expanded", String(!box.hidden)); };
+  const acPick=(i,code)=>{ S.pledges[i].sym=code; const el=$("sy"+i); if(el) el.value=symLabel(code); const box=$("acl"+i); if(box){ box.hidden=true; box.innerHTML=""; }
+    ensurePx(); buildPriceInputs(); save(); render(); };
+  $("cards").addEventListener("input",e=>{ if(e.target.dataset.ac) acShow(e.target); });
+  $("cards").addEventListener("focusin",e=>{ if(e.target.dataset.ac){ e.target.select(); } });
+  $("cards").addEventListener("focusout",e=>{ const el=e.target; if(!el.dataset.ac) return; setTimeout(()=>{ const i=+el.dataset.i, box=$("acl"+i); if(box) box.hidden=true; if(document.activeElement!==el) el.value=symLabel(S.pledges[i].sym); },200); });
+  $("cards").addEventListener("keydown",e=>{ const el=e.target; if(!el.dataset.ac) return; const box=$("acl"+el.dataset.i); const items=[...box.querySelectorAll(".ac-item")];
+    let k=items.findIndex(x=>x.classList.contains("on"));
+    if(e.key==="ArrowDown"||e.key==="ArrowUp"){ e.preventDefault(); if(!items.length) return; k=(k+(e.key==="ArrowDown"?1:-1)+items.length)%items.length; items.forEach((x,j)=>x.classList.toggle("on",j===k)); items[k].scrollIntoView({block:"nearest"}); }
+    else if(e.key==="Enter"){ e.preventDefault(); if(items.length) acPick(+el.dataset.i, items[Math.max(0,k)].dataset.pick); el.blur(); }
+    else if(e.key==="Escape"){ box.hidden=true; el.value=symLabel(S.pledges[+el.dataset.i].sym); el.blur(); } });
+  $("cards").addEventListener("mousedown",e=>{ const b=e.target.closest("[data-pick]"); if(b){ e.preventDefault(); acPick(+b.dataset.i, b.dataset.pick); } });
+  $("cards").addEventListener("click",e=>{ const b=e.target.closest("[data-pick]"); if(b) acPick(+b.dataset.i, b.dataset.pick); });
+  $("cards").addEventListener("input",e=>{ const el=e.target; if(!el.dataset.k) return; const i=+el.dataset.i, k=el.dataset.k;
+    let v=el.value; if(k==="lots"||k==="loan"){ v=parseFloat(v); if(!isFinite(v)) return; } if(k==="start"&&!v) return;
+    S.pledges[i][k]=v; save(); render(); });
+  const setOpen=(i,on)=>{ const b=$("cb"+i), h=document.querySelector(`[data-tog="${i}"]`); if(!b||!h) return; b.hidden=!on; h.setAttribute("aria-expanded",String(on)); on?OPEN.add(i):OPEN.delete(i); };
+  $("cards").addEventListener("click",e=>{ const t=e.target.closest("[data-tog]"); if(t){ const i=+t.dataset.tog; setOpen(i,!OPEN.has(i)); } });
+  $("expandAll").addEventListener("click",()=>S.pledges.forEach((_,i)=>setOpen(i,true)));
+  $("collapseAll").addEventListener("click",()=>S.pledges.forEach((_,i)=>setOpen(i,false)));
+  $("cards").addEventListener("click",e=>{
+    const add=e.target.closest("[data-rp-add]"), sug=e.target.closest("[data-rp-sug]"), del=e.target.closest("[data-rp-del]");
+    if(add){ const i=+add.dataset.rpAdd, d=$("rpd"+i).value, pp=parseFloat($("rpp"+i).value)||0, ii=parseFloat($("rpi"+i).value)||0, h=$("rph"+i);
+      if(!d){ h.textContent="請填還款日期。"; return; } if(pp<=0&&ii<=0){ h.textContent="請填還本金或繳利息（至少一項大於 0）。"; return; }
+      if(d<S.pledges[i].start){ h.textContent="還款日期不能早於這筆質押的起始日。"; return; }
+      const cur=accrue(S.pledges[i],d,S.rate/100).cur; if(pp>cur+0.5){ h.textContent=`還本金不能超過當時的剩餘本金 ${fm(cur)} 元。`; return; }
+      (S.pledges[i].repays=S.pledges[i].repays||[]).push({date:d,principal:pp,interest:ii});
+      $("rpp"+i).value=""; $("rpi"+i).value=""; h.textContent="已新增還款紀錄。"; save(); render(); return; }
+    if(sug){ const i=+sug.dataset.rpSug, d=$("rpd"+i).value, pp=parseFloat($("rpp"+i).value)||0; if(!d||pp<=0){ $("rph"+i).textContent="先填還款日期與還本金，才能估算這部分本金的利息。"; return; }
+      const v=suggestInterest(S.pledges[i],d,pp,S.rate/100); $("rpi"+i).value=v; $("rph"+i).textContent=`建議利息 ${fm(v)} 元 = 還本金 × 年利率 ${S.rate}% × ${days(S.pledges[i].start,d)} 天 ÷ 365（實際以元大證金收取為準）。`; return; }
+    if(del){ const [i,j]=del.dataset.rpDel.split(":").map(Number);
+      if(del.dataset.armed!=="1"){ del.dataset.armed="1"; del.textContent="確定刪除？"; setTimeout(()=>{ if(del.isConnected){ del.dataset.armed=""; del.textContent="刪除"; } },4000); return; }
+      S.pledges[i].repays.splice(j,1); save(); render(); return; }
+  });
+  $("cards").addEventListener("click",e=>{ const b=e.target.closest("[data-del]"); if(!b) return; OPEN.clear(); S.pledges.splice(+b.dataset.del,1); S._ver=(S._ver||0)+1; save(); render(); });
+  $("addRow").addEventListener("click",()=>{ S.pledges.push({start:S.calcDate, sym:"", lots:0, loan:0}); OPEN.add(S.pledges.length-1); S._ver=(S._ver||0)+1; save(); render(); const n=$("sy"+(S.pledges.length-1)); if(n){ n.scrollIntoView({block:"center"}); n.focus(); } });
+  $("usePub").addEventListener("click",()=>{ S.px={}; ensurePx(); buildPriceInputs(); save(); render(); });
+}
+load(); buildPriceInputs(); bind(); route(); render();
+
+/* ---------- 雲端：Firebase（與穩穩存、黃金屋同一個專案）
+   質押資料存在 pledge/{uid}；離線時先存在手機，連線後自動上傳。
+   有推播代碼（feed）時，另外寫一份到 pledgefeed/{代碼}，讓每日排程能讀到質押資料計算維持率。 ---------- */
+const CLOUD={ref:null,last:"",mode:"local",pending:false,t:0,unsub:null,deferred:false};
+const FB={auth:null,fs:null,user:null,err:"",ready:false};
+const cloudData=()=>({pledges:S.pledges,rate:S.rate,call:S.call,warn:S.warn});
+function normPledges(arr){
+  return (Array.isArray(arr)?arr:[]).filter(p=>p&&typeof p==="object").map(p=>({start:/^\d{4}-\d{2}-\d{2}$/.test(String(p.start))?String(p.start):todayStr(),sym:String(p.sym||"").toUpperCase().slice(0,8),lots:+p.lots||0,loan:+p.loan||0,
+    repays:Array.isArray(p.repays)?p.repays.filter(x=>x&&/^\d{4}-\d{2}-\d{2}$/.test(String(x.date))).map(x=>({date:String(x.date),principal:+x.principal||0,interest:+x.interest||0})):[]}));
+}
+function normData(d){
+  const o={pledges:normPledges(d.pledges)};
+  ["rate","call","warn"].forEach(k=>{ o[k]=(d[k]!==null && d[k]!=="" && isFinite(+d[k]))? +d[k] : S[k]; });
+  return o;
+}
+function syncInputs(){
+  scalarIds.forEach(id=>{ const el=$(id); if(el) el.value=S[id]; });
+  const pi=$("payInt"); if(pi) pi.checked=!!S.payInt;
+}
+function setCloud(st){
+  if(!navigator.onLine && st!=="local" && st!=="error") st=(st==="saving"||CLOUD.pending)?"pending":"offline";
+  CLOUD.mode=st;
+  const txt={local:"質押資料：尚未登入",loading:"質押資料：連線中…",synced:"質押資料：已同步到雲端（手機、電腦共用）",saving:"質押資料：儲存中…",
+    error:"質押資料：暫時無法同步，已先存在這台裝置"+(FB.err?"（"+FB.err+"）":""),offline:"質押資料：離線中，顯示上次存在這台裝置的資料",pending:"質押資料：離線中，修改已存在這台裝置，連線後自動上傳"}[st]||"";
+  const el=$("cloudStatus"); if(el) el.textContent=txt;
+  const b=$("cloudBadge"); if(b) b.textContent={synced:"・已同步",saving:"・儲存中",error:"・未同步",loading:"・連線中",offline:"・離線",pending:"・待上傳",local:""}[st]||"";
+  const s=$("acctSub"); if(s) s.textContent={synced:"已同步",saving:"儲存中",error:"未同步",loading:"連線中",offline:"離線",pending:"待上傳",local:"未登入"}[st]||"";
+  const off=$("offTag"); if(off) off.hidden=navigator.onLine;
+}
+function renderAcct(){
+  const u=FB.user, el=$("acctInfo"); if(!el) return;
+  el.innerHTML=u? `登入帳號：${esc(u.email||"")}<br>每日推播：${S.feed?"已開啟（推播代碼 "+esc(S.feed.slice(0,6))+"…）":"未開啟（匯入搬家碼後開啟）"}` : "";
+  const hint=$("emptyHint");
+  if(hint) hint.innerHTML=(u && !S.pledges.length)? `<p class="empty-hint">還沒有質押資料。從舊版搬過來：到「總覽」頁最下方的「帳號與資料」貼上搬家碼；或按「新增一筆」自己輸入。</p>` : "";
+}
+function cloudSaveSoon(){ if(!CLOUD.ref) return; clearTimeout(CLOUD.t); CLOUD.t=setTimeout(cloudFlush,700); renderAcct(); }
+function feedBody(d){
+  let chk=0; d.pledges.forEach(p=>{ chk+=(+p.loan||0)+(+p.lots||0); (p.repays||[]).forEach(x=>{ chk+=(+x.principal||0)+(+x.interest||0); }); });
+  return {uid:FB.user.uid, j:JSON.stringify(d), chk:Math.round(chk), updated:new Date().toISOString()};
+}
+function cloudFlush(force){
+  if(!CLOUD.ref || !FB.user) return;
+  const d=JSON.parse(JSON.stringify(cloudData())), js=JSON.stringify(d);
+  if(js===CLOUD.last && !force) return;
+  CLOUD.last=js;
+  const body={...d, updated:new Date().toISOString(), by:"app"}; if(S.feed) body.feed=S.feed;
+  const jobs=[CLOUD.ref.set(body)];
+  if(S.feed) jobs.push(FB.fs.collection("pledgefeed").doc(S.feed).set(feedBody(d)));
+  if(!navigator.onLine){ CLOUD.pending=true; jobs.forEach(p=>p.catch(()=>{})); setCloud("pending"); return; }
+  setCloud("saving");
+  Promise.all(jobs).then(()=>{ FB.err=""; setCloud("synced"); }).catch(e=>{ FB.err=e&&e.code==="permission-denied"?"雲端拒絕存取：Firestore 規則還沒發布質押那段":String(e&&(e.code||e.message)||""); setCloud("error"); });
+}
+function applyCloud(d){
+  if(!d || !Array.isArray(d.pledges)) return false;
+  const n=normData(d);
+  if(JSON.stringify(n)===JSON.stringify(cloudData())){ CLOUD.last=JSON.stringify(cloudData()); return true; }
+  const a=document.activeElement;
+  if(a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && a.closest("main")){ CLOUD.deferred=d; return true; }   // 正在輸入：等離開欄位再更新畫面
+  S.pledges=n.pledges; S.rate=n.rate; S.call=n.call; S.warn=n.warn;
+  S._ver=(S._ver||0)+1; CLOUD.last=JSON.stringify(cloudData());
+  try{ const {calcDate,...rest}=S; localStorage.setItem(KEY, JSON.stringify(rest)); }catch(e){}
+  syncInputs(); ensurePx(); buildPriceInputs(); render(); renderAcct(); return true;
+}
+document.addEventListener("focusout",()=>setTimeout(()=>{ if(CLOUD.deferred){ const d=CLOUD.deferred; CLOUD.deferred=false; applyCloud(d); } },0));
+function showLogin(on){
+  $("login").hidden=!on;
+  if(on){ try{ $("lgEmail").value=$("lgEmail").value||localStorage.getItem("pledge.email")||""; }catch(e){} }
+}
+function startUser(u){
+  if(CLOUD.unsub){ try{ CLOUD.unsub(); }catch(e){} CLOUD.unsub=null; }
+  CLOUD.ref=null; CLOUD.last=""; FB.user=u; FB.err="";
+  KEY=u? "pledge.v1."+u.uid : "pledge.v1.local";
+  load(); syncInputs(); buildPriceInputs(); render();
+  showLogin(!u); renderAcct();
+  if(!u){ try{ localStorage.removeItem("pledge.lastuid"); }catch(e){} setCloud("local"); return; }
+  try{ localStorage.setItem("pledge.email",u.email||""); localStorage.setItem("pledge.lastuid",u.uid); }catch(e){}
+  CLOUD.ref=FB.fs.collection("pledge").doc(u.uid);
+  setCloud("loading");
+  let first=true;
+  CLOUD.unsub=CLOUD.ref.onSnapshot({includeMetadataChanges:true},snap=>{
+    const m=snap.metadata;
+    if(m.hasPendingWrites){ CLOUD.pending=true; setCloud("saving"); return; }
+    CLOUD.pending=false;
+    if(snap.exists){ const d=snap.data()||{}; if(d.feed && d.feed!==S.feed){ S.feed=String(d.feed); try{ const {calcDate,...rest}=S; localStorage.setItem(KEY, JSON.stringify(rest)); }catch(e){} } applyCloud(d); }
+    else if(!m.fromCache && first && S.pledges.length) cloudFlush(true);   // 雲端還沒有資料、這台裝置有：上傳
+    if(!m.fromCache) first=false;
+    setCloud(m.fromCache? (navigator.onLine?"loading":"offline") : "synced"); renderAcct();
+  },e=>{ FB.err=e&&e.code==="permission-denied"?"雲端拒絕存取：Firestore 規則還沒發布質押那段":"讀取雲端資料失敗："+((e&&(e.code||e.message))||""); setCloud("error"); });
+}
+function loadScript(s){ return new Promise((ok,no)=>{ const x=document.createElement("script"); x.src=s; x.onload=ok; x.onerror=no; document.head.appendChild(x); }); }
+function loginError(e){
+  const m={"auth/invalid-credential":"Email 或密碼不正確","auth/invalid-login-credentials":"Email 或密碼不正確","auth/wrong-password":"Email 或密碼不正確","auth/user-not-found":"找不到這個帳號，請先註冊","auth/email-already-in-use":"這個 Email 已經註冊過，請直接登入","auth/weak-password":"密碼至少要 6 個字","auth/invalid-email":"Email 格式不對","auth/network-request-failed":"網路連線失敗，請稍後再試","auth/too-many-requests":"嘗試太多次，請稍後再試"};
+  return m[e&&e.code] || ("登入失敗："+((e&&(e.code||e.message))||"未知錯誤"));
+}
+function doLogin(up){
+  const em=$("lgEmail").value.trim(), pw=$("lgPw").value;
+  if(!FB.auth){ $("lgErr").textContent=FB.err||"還在連線，請稍候再試"; return; }
+  if(!em||!pw){ $("lgErr").textContent="請輸入 Email 和密碼"; return; }
+  $("lgErr").textContent="";
+  (up? FB.auth.createUserWithEmailAndPassword(em,pw) : FB.auth.signInWithEmailAndPassword(em,pw)).catch(er=>{ $("lgErr").textContent=loginError(er); });
+}
+$("lgIn").addEventListener("click",()=>doLogin(false));
+$("lgUp").addEventListener("click",()=>doLogin(true));
+$("lgPw").addEventListener("keydown",e=>{ if(e.key==="Enter") doLogin(false); });
+let logoutArm=0;
+$("logout").addEventListener("click",()=>{
+  if(Date.now()-logoutArm>4000){ logoutArm=Date.now(); $("logout").textContent="確定登出？再按一次"; setTimeout(()=>{ $("logout").textContent="登出"; },4000); return; }
+  logoutArm=0; $("logout").textContent="登出"; if(FB.auth) FB.auth.signOut();
+});
+/* 搬家碼：{"app":"pledge","v":1,"pledges":[…],"rate":…,"call":…,"warn":…,"feed":"推播代碼"} */
+let mvArm=0;
+$("mvGo").addEventListener("click",()=>{
+  const msg=t=>{ $("mvMsg").textContent=t; };
+  if(!FB.user) return msg("請先登入");
+  let d; try{ d=JSON.parse($("mvCode").value.trim()); }catch(e){ return msg("搬家碼格式不對，請整段完整貼上"); }
+  if(!d || d.app!=="pledge" || !Array.isArray(d.pledges)) return msg("這不是質押 app 的搬家碼");
+  if(S.pledges.length && Date.now()-mvArm>5000){ mvArm=Date.now(); return msg(`目前已有 ${S.pledges.length} 筆質押，匯入會整份取代。確定的話請再按一次「匯入」。`); }
+  mvArm=0;
+  const n=normData(d);
+  S.pledges=n.pledges; S.rate=n.rate; S.call=n.call; S.warn=n.warn;
+  if(typeof d.feed==="string" && /^[0-9a-f]{24,64}$/.test(d.feed)) S.feed=d.feed;
+  S._ver=(S._ver||0)+1;
+  try{ const {calcDate,...rest}=S; localStorage.setItem(KEY, JSON.stringify(rest)); }catch(e){}
+  syncInputs(); ensurePx(); buildPriceInputs(); render(); renderAcct();
+  cloudFlush(true);
+  $("mvCode").value="";
+  msg(`已匯入 ${n.pledges.length} 筆質押`+(S.feed?"，每日推播已開啟":"")+(navigator.onLine?"":"（目前離線，連線後自動上傳）"));
+});
+(async()=>{
+  const cfg=window.FIREBASE_CONFIG;
+  if(!cfg||!cfg.apiKey){ FB.err="找不到 Firebase 設定"; setCloud("error"); showLogin(true); $("lgErr").textContent=FB.err; return; }
+  try{
+    const base="https://www.gstatic.com/firebasejs/10.12.2/";
+    await loadScript(base+"firebase-app-compat.js");
+    await Promise.all([loadScript(base+"firebase-auth-compat.js"),loadScript(base+"firebase-firestore-compat.js")]);
+    if(!firebase.apps.length) firebase.initializeApp(cfg);
+    FB.fs=firebase.firestore();
+    try{ await FB.fs.enablePersistence({synchronizeTabs:true}); }catch(e){}
+    FB.auth=firebase.auth();
+    FB.auth.onAuthStateChanged(u=>{ FB.ready=true; startUser(u); });
+  }catch(e){ FB.err="無法連到 Firebase，請檢查網路後重新整理"; setCloud("error"); if(KEY==="pledge.v1.local"){ showLogin(true); $("lgErr").textContent=FB.err; } }
+})();
+window.addEventListener("offline",()=>setCloud(CLOUD.ref? "offline" : CLOUD.mode));
+window.addEventListener("online",()=>{
+  if(!CLOUD.ref||!FB.fs){ setCloud(CLOUD.mode); return; }
+  const had=CLOUD.pending; setCloud(had?"saving":"loading");
+  FB.fs.waitForPendingWrites().then(()=>{ CLOUD.pending=false; setCloud("synced"); if(had){ const m=$("mvMsg"); if(m) m.textContent="離線時的修改已上傳到雲端"; } }).catch(()=>setCloud("error"));
+});
+/* 收盤價：跟穩穩存、黃金屋同一份 data/market.json（GitHub 排程平日 14:40～21:10 從證交所、櫃買中心抓）；離線時用上次存在這台裝置的 */
+(async()=>{ try{
+  const r=await fetch("../data/market.json?t="+Date.now(),{cache:"no-store"}); if(!r.ok) return;
+  const j=await r.json(); if(!j||!j.prices) return;
+  const d={}; for(const [c,x] of Object.entries(j.prices)) if(x && x.price>0) d[c]=[x.name||"",+x.price,+x.chg||0];
+  const asof=j.date||"";
+  if(UNI.asof && asof<UNI.asof) return;
+  UNI={asof, updated:j.updated||"", source:j.source||"", d};
+  try{ localStorage.setItem("pledge.uni", JSON.stringify(UNI)); }catch(e){}
+  UNI.live=navigator.onLine;
+  if(S.priceAsOf!==UNI.asof){ S.px={}; S.priceAsOf=UNI.asof; save(); }
+  ensurePx(); buildPriceInputs(); render();
+}catch(e){} })();
+if("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(()=>{});
+setCloud("local");
+</script>
+</body>
+</html>

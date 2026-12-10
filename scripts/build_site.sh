@@ -13,5 +13,7 @@ cp editions/public.js _site/edition.js;   cp editions/manifest-public.json _site
 cp editions/personal.js _site/me/edition.js; cp editions/manifest-personal.json _site/me/manifest.json
 # 黃金屋（交易損益）放在 /gold/，共用根目錄的 firebase-config.js 與 data/market.json
 mkdir -p _site/gold && cp -r gold/. _site/gold/
+# 質押維持率試算放在 /pledge/，同樣共用 firebase-config.js 與 data/market.json
+mkdir -p _site/pledge && cp -r pledge/. _site/pledge/
 touch _site/.nojekyll
-echo "公開版 → /    個人版 → /me/    黃金屋 → /gold/"
+echo "公開版 → /    個人版 → /me/    黃金屋 → /gold/    質押 → /pledge/"
