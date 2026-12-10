@@ -536,6 +536,8 @@ function persist() {
   clearTimeout(writeTimer);
   writeTimer = setTimeout(() => {
     const snap = JSON.parse(JSON.stringify(S));
+    // 雲端帳本：直接交給 Firebase，離線時會先存在手機、連上網路後自動上傳（不等上一筆完成，免得離線時後面的修改沒存到）
+    if (store && store.kind === 'fb') { store.ref.set({ state: snap, updatedAt: Date.now() }).then(syncJpWatch, e => toast('儲存失敗：' + (e.code || e.message))); return; }
     writing = writing.then(async () => {
       try {
         if (store && store.kind === 'db') { await store.ref.set(snap); syncWatch(); }
@@ -603,7 +605,9 @@ async function initStore() {
   const cfg = window.FIREBASE_CONFIG;
   if (!(window.claude && window.claude.use) && cfg && cfg.apiKey) {
     V.needLogin = true; render();
-    try { await initFirebase(cfg); } catch (e) { V.needLogin = false; FB.err = '無法連到 Firebase，暫時改存在這台裝置'; useLocal(); toast(FB.err); }
+    try { await initFirebase(cfg); } catch (e) {
+      if (!navigator.onLine) { FB.err = '目前沒有網路，這台裝置還沒存過離線檔案。請連上網路打開一次，之後就能離線使用。'; toast(FB.err); render(); return; }
+      V.needLogin = false; FB.err = '無法連到 Firebase，暫時改存在這台裝置'; useLocal(); toast(FB.err); }
     return;
   }
   let done = false;
@@ -1539,6 +1543,7 @@ const MANUAL = [
     ['匯出 Excel', '「設定」→「匯出 Excel」會把目前帳戶匯出成 Excel 檔，內有總覽、交易紀錄、庫存損益、股利、實現損益 5 個工作表。手機會跳出分享選單，可存到檔案或用 Excel 打開。這個檔案方便自己看或做表，不能拿來匯入還原，備份請用上面的「匯出」。']
   ]],
   ['常見問題', [
+    ['可以離線使用嗎？', '可以。有網路時打開過一次，之後沒網路也能打開 App、查看帳本和記帳，畫面上方會顯示「離線中」。離線時的修改先存在這台手機，連上網路後自動同步到雲端。股價停在最後一次更新的資料。注意：不要在兩台裝置同時離線修改，後連線的那台會蓋過先前的內容。'],
     ['帳戶餘額為什麼是負的？', '通常是有買進但沒記到對應的存入，或是用借來的錢買股票。補上「存入」或「借入」，餘額就會正確。'],
     ['換了新版沒看到新功能？', '把 App 完全關掉再打開，就會載入最新版。'],
     ['可以一次刪掉一檔股票嗎？', '可以，在「帳本 → 庫存損益」點那檔股票，拉到最下面按「刪除這檔」。']
@@ -2399,6 +2404,14 @@ render();
 initStore();
 loadFeed();
 if ('serviceWorker' in navigator && location.protocol === 'https:' && !(window.claude && window.claude.use)) navigator.serviceWorker.register('sw.js').catch(() => {});
+})();
+</script>
+<div id="offline-bar" role="status" style="display:none;position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top,0px) + 6px);z-index:9999;background:#14211C;color:#fff;font-size:12.5px;padding:6px 14px;border-radius:999px;box-shadow:0 2px 10px rgba(0,0,0,.25);white-space:nowrap">離線中・可以查看和記帳，連上網路後自動同步</div>
+<script>
+(function () { // 離線提示：沒網路時在畫面上方顯示，恢復連線後消失
+  var bar = document.getElementById('offline-bar');
+  function upd() { bar.style.display = navigator.onLine ? 'none' : 'block'; }
+  addEventListener('online', upd); addEventListener('offline', upd); upd();
 })();
 </script>
 </body>
