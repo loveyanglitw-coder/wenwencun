@@ -1,5 +1,5 @@
 // 質押維持率試算：加到主畫面後離線也能打開（程式、Firebase 連線程式、字型、收盤價都存一份在手機）
-const CACHE = 'pledge-v2';
+const CACHE = 'pledge-v3';
 const SHELL = ['./', './index.html', './manifest.json', './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png', '../firebase-config.js', '../data/market.json'];
 const FBV = 'https://www.gstatic.com/firebasejs/10.12.2/';
 const SDK = ['firebase-app-compat.js', 'firebase-auth-compat.js', 'firebase-firestore-compat.js'].map(f => FBV + f);

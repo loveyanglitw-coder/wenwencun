@@ -260,7 +260,7 @@ button.primary{background:var(--accent);border-color:var(--accent);color:#fff;fo
       </div>
       <div class="result" id="rpCmp"></div>
       <div class="tbl-wrap"><table id="rpCmpTbl"></table></div>
-      <p class="note">以今天、總覽頁的股價計算；還款視為償還本金，累計利息不變。追繳價、警戒價是全部擔保品一起等比例下跌、整戶剛好到追繳線／警戒線時的最低股價。</p>
+      <p class="note">以今天、總覽頁的股價計算；還款視為償還本金，累計利息不變。追繳價是全部擔保品一起等比例下跌、整戶剛好到追繳線時的最低股價。</p>
     </div>
     <div class="panel">
       <h2>指定股價，要還多少才不被追繳</h2>
@@ -568,7 +568,7 @@ function render(){
 
   // 還款試算：一次還款前後比較
   { const amt=Math.max(0,Math.min(+S.oneRepay||0,c.loan)), ac={...c, debt:Math.max(0,c.debt-amt), loan:c.loan-amt};
-    const ar=ac.debt>0? c.value/ac.debt*100 : null, at=minPrices(ac,S,S.call), aw=minPrices(ac,S,S.warn);
+    const ar=ac.debt>0? c.value/ac.debt*100 : null, at=minPrices(ac,S,S.call);
     const dp=(a,b)=>a==null||b==null?"—":(b-a>=0?"+":"")+(b-a).toFixed(2)+"%";
     $("rpCmp").innerHTML=`<span class="sub">還款 <span class="num">${fm(amt)}</span> 元後，整戶維持率</span>
       <span class="big num">${fp(c.ratio)} → ${fp(ar)}</span>
@@ -580,9 +580,7 @@ function render(){
       ${row("維持率",fp(c.ratio),fp(ar),dp(c.ratio,ar))}
       ${c.held.map(k=>row(`${k} 追繳價`,f2(t.eq[k]),f2(at.eq[k]),(at.eq[k]-t.eq[k]).toFixed(2))).join("")}
       ${row(`可承受跌幅`,pct(t.drop),pct(at.drop),"")}
-      ${c.held.map(k=>row(`${k} 警戒價`,f2(w.eq[k]),f2(aw.eq[k]),(aw.eq[k]-w.eq[k]).toFixed(2))).join("")}
-      ${row(`距 ${S.call}% 需還`,fm(Math.max(0,c.debt-c.value/(S.call/100))),fm(Math.max(0,ac.debt-c.value/(S.call/100))),"")}
-      ${row(`距 ${S.warn}% 需還`,fm(Math.max(0,c.debt-c.value/(S.warn/100))),fm(Math.max(0,ac.debt-c.value/(S.warn/100))),"")}</tbody>`;
+      ${row(`距 ${S.call}% 需還`,fm(Math.max(0,c.debt-c.value/(S.call/100))),fm(Math.max(0,ac.debt-c.value/(S.call/100))),"")}</tbody>`;
   }
   // 還款試算
   const sc=compute(S,S.spx), sv=sc.value, sr=c.debt>0?sv/c.debt*100:null;
