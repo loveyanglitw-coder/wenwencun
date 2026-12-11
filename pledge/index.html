@@ -144,6 +144,7 @@ th,td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:right;white
 th{font-size:12px;font-weight:500;color:var(--muted);background:var(--bg)}
 th:first-child,td:first-child{text-align:left;white-space:normal}
 .result{background:var(--accent-soft);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:4px}
+#rpCmpTbl td:first-child{white-space:nowrap}
 .result .big{font-size:28px;font-weight:600;color:var(--accent)}
 ol.steps,ul.plain{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px;font-size:14px}
 .src{font-size:12px;color:var(--muted);display:flex;flex-direction:column;gap:2px}
@@ -253,6 +254,15 @@ button.primary{background:var(--accent);border-color:var(--accent);color:#fff;fo
   <!-- 還款試算 -->
   <section class="view" id="v-repay">
     <div class="panel">
+      <h2>還款前後比較</h2>
+      <div class="fields">
+        <label class="f" for="oneRepay">這次還款（元）<input id="oneRepay" class="num" type="number" inputmode="numeric" step="1000" min="0"></label>
+      </div>
+      <div class="result" id="rpCmp"></div>
+      <div class="tbl-wrap"><table id="rpCmpTbl"></table></div>
+      <p class="note">以今天、總覽頁的股價計算；還款視為償還本金，累計利息不變。追繳價、警戒價是全部擔保品一起等比例下跌、整戶剛好到追繳線／警戒線時的最低股價。</p>
+    </div>
+    <div class="panel">
       <h2>指定股價，要還多少才不被追繳</h2>
       <div class="fields" id="sxFields"></div>
       <div class="result" id="scenario"></div>
@@ -359,7 +369,7 @@ const DEFAULTS = {
   calcDate: null, rate: 3.92, call: 140, warn: 150,
   px: Object.fromEntries(SYMBOLS.map(s=>[s.code, pubPx(s.code)])),
   spx: Object.fromEntries(SYMBOLS.map(s=>[s.code, s.scen ?? Math.round(pubPx(s.code)*0.7*100)/100])),
-  mPay: 20000, mCount: 6, payInt: false,
+  mPay: 20000, mCount: 6, payInt: false, oneRepay: 50000,
   pledges: []
 };
 let KEY = (()=>{ try{ const u=localStorage.getItem("pledge.lastuid"); if(u) return "pledge.v1."+u; }catch(e){} return "pledge.v1.local"; })();   // 登入後改成 pledge.v1.<uid>：每個帳號在這台裝置各存一份
@@ -556,6 +566,24 @@ function render(){
     ${c.held.length>1?c.held.map(k=>`<tr><td>只有 ${k} 跌<br><span class="sub">其他維持目前股價</span></td><td class="num">${f2(t.only[k])}</td><td class="num">${f2(w.only[k])}</td></tr>`).join(""):""}</tbody>`;
   drawChart(c);
 
+  // 還款試算：一次還款前後比較
+  { const amt=Math.max(0,Math.min(+S.oneRepay||0,c.loan)), ac={...c, debt:Math.max(0,c.debt-amt), loan:c.loan-amt};
+    const ar=ac.debt>0? c.value/ac.debt*100 : null, at=minPrices(ac,S,S.call), aw=minPrices(ac,S,S.warn);
+    const dp=(a,b)=>a==null||b==null?"—":(b-a>=0?"+":"")+(b-a).toFixed(2)+"%";
+    $("rpCmp").innerHTML=`<span class="sub">還款 <span class="num">${fm(amt)}</span> 元後，整戶維持率</span>
+      <span class="big num">${fp(c.ratio)} → ${fp(ar)}</span>
+      <span class="sub">${pill(c.ratio)} → ${pill(ar)}${(+S.oneRepay||0)>c.loan?"　（超過剩餘本金，以 "+fm(c.loan)+" 元計）":""}</span>`;
+    const row=(k,b,a,d)=>`<tr><td>${k}</td><td class="num">${b}</td><td class="num">${a}${d?`<br><span class="sub">${d}</span>`:""}</td></tr>`;
+    $("rpCmpTbl").innerHTML=`<thead><tr><th></th><th>還款前</th><th>還款後</th></tr></thead><tbody>
+      ${row("剩餘本金",fm(c.loan),fm(ac.loan),"−"+fm(amt))}
+      ${row("借款＋利息",fm(c.debt),fm(ac.debt),"−"+fm(amt))}
+      ${row("維持率",fp(c.ratio),fp(ar),dp(c.ratio,ar))}
+      ${c.held.map(k=>row(`${k} 追繳價`,f2(t.eq[k]),f2(at.eq[k]),(at.eq[k]-t.eq[k]).toFixed(2))).join("")}
+      ${row(`可承受跌幅`,pct(t.drop),pct(at.drop),"")}
+      ${c.held.map(k=>row(`${k} 警戒價`,f2(w.eq[k]),f2(aw.eq[k]),(aw.eq[k]-w.eq[k]).toFixed(2))).join("")}
+      ${row(`距 ${S.call}% 需還`,fm(Math.max(0,c.debt-c.value/(S.call/100))),fm(Math.max(0,ac.debt-c.value/(S.call/100))),"")}
+      ${row(`距 ${S.warn}% 需還`,fm(Math.max(0,c.debt-c.value/(S.warn/100))),fm(Math.max(0,ac.debt-c.value/(S.warn/100))),"")}</tbody>`;
+  }
   // 還款試算
   const sc=compute(S,S.spx), sv=sc.value, sr=c.debt>0?sv/c.debt*100:null;
   const maxDebt=sv/(S.call/100), maxWarn=sv/(S.warn/100);
@@ -624,7 +652,7 @@ function route(){
 window.addEventListener("hashchange",()=>{ route(); window.scrollTo(0,0); });
 
 /* ---------- wiring ---------- */
-const scalarIds=["calcDate","rate","call","warn","mPay","mCount"];
+const scalarIds=["calcDate","rate","call","warn","mPay","mCount","oneRepay"];
 function bind(){
   scalarIds.forEach(id=>{ const el=$(id); el.value=S[id]; el.addEventListener("input",()=>{ const v=el.type==="date"?el.value:parseFloat(el.value); if(el.type==="date"? !!v : isFinite(v)){ S[id]=v; save(); render(); } }); });
   $("pxFields").addEventListener("input",e=>{ const v=parseFloat(e.target.value); if(e.target.dataset.code&&isFinite(v)){ S.px[e.target.dataset.code]=v; save(); render(); } });
