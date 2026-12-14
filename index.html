@@ -338,6 +338,12 @@ const isFX = c => !!FX_CURS[c];
 const isGold = c => c === 'GOLD';
 const isCur = c => isFX(c) && !isGold(c); // 真正的外幣（不含黃金）
 const FX_LIST = Object.keys(FX_CURS).filter(isCur);
+function goldQuoteTxt(g) { // 牌價來源：台銀黃金存摺（官方牌價），或櫃買中心黃金現貨（換算每公克的參考價）
+  if (!g || !(g.buy > 0)) return '';
+  const bot = !g.src || g.src.indexOf('台銀') === 0;
+  return bot ? `台銀黃金存摺 ${roc(g.date)}・本行買入 ${grp(g.buy)}／本行賣出 ${grp(g.sell)}（每公克）`
+    : `${esc(g.src)} ${roc(g.date)}・買價 ${grp(g.buy)}／賣價 ${grp(g.sell)}（每公克參考價，與台銀牌價略有差距）`;
+}
 function goldPrice() { // 台銀黃金存摺牌價「本行買入」（賣回給銀行的價格）估市值；沒有牌價時用最後一筆成交價
   if (MARKET && MARKET.gold && MARKET.gold.buy > 0) return MARKET.gold.buy;
   let last = null; for (const a of S.accounts) for (const t of a.txns) if (t.cur === 'GOLD' && t.rate > 0 && (!last || t.date >= last.date)) last = t;
@@ -973,7 +979,7 @@ function heroMkt() {
 function heroGold(a, m) {
   const h = m.holds.find(x => x.code === 'GOLD'), R = m.realList.filter(r => r.code === 'GOLD'), g = MARKET && MARKET.gold;
   const real = R.reduce((s2, r) => s2 + r.pl, 0), price = goldPrice();
-  const quote = g && g.buy ? `台銀黃金存摺 ${roc(g.date)}・本行買入 ${grp(g.buy)}／賣出 ${grp(g.sell)}（每公克）` : '台銀黃金存摺牌價尚未更新，暫用最後一筆成交價';
+  const quote = g && g.buy ? goldQuoteTxt(g) : '黃金牌價尚未更新，暫用最後一筆成交價';
   if (!h && !R.length) return `    <div><div class="lbl">黃金存摺市值</div><div class="big">${money(0)}</div><div class="lbl" style="font-size:12px">這個帳戶還沒有黃金。按下方「＋」→「黃金」記一筆買進。<br>${esc(quote)}</div></div>`;
   const today = h ? h.today || 0 : 0;
   return `    <div><div class="lbl">黃金存摺市值</div><div class="big">${money(h ? h.mv : 0)}</div><div class="lbl" style="font-size:12px">${esc(quote)}${today ? `・今日 <span class="${today > 0 ? 'upc' : 'downc'} num">${arrow(today)}${money(today, { plus: true })}</span>` : ''}</div></div>
@@ -1109,7 +1115,7 @@ function pageFx(a, m) {
   const k = 'fxall:' + c, armed = V.armed === k;
   return `<div class="top">${backBtn()}<div style="flex:1;min-width:0;display:flex;gap:8px;align-items:baseline"><b class="num" style="font-size:18px">${esc(c)}</b><span style="font-weight:700;font-size:16px">${esc(nm)}</span><span class="tag fx-tag">${isGold(c) ? '黃金存摺' : '外幣'}</span></div></div>
   <div class="card pad" style="display:flex;flex-direction:column;gap:10px">
-    <div style="display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap"><span class="num" style="font-weight:700;font-size:34px;line-height:1">${fxRateTxt(c, fxRate(c))}</span><span class="small">${isGold(c) ? '台銀黃金存摺本行買入價（每公克台幣）' : `今日匯率（1 ${esc(nm)}＝台幣）`}</span></div>
+    <div style="display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap"><span class="num" style="font-weight:700;font-size:34px;line-height:1">${fxRateTxt(c, fxRate(c))}</span><span class="small">${isGold(c) ? (MARKET && MARKET.gold && MARKET.gold.src && MARKET.gold.src.indexOf('台銀') !== 0 ? esc(MARKET.gold.src) + '買價（每公克台幣，參考價）' : '台銀黃金存摺本行買入價（每公克台幣）') : `今日匯率（1 ${esc(nm)}＝台幣）`}</span></div>
     ${h ? `<div class="grid2">
       <div class="kv"><span class="k">持有</span><b class="num">${fxAmt(c, h.shares)}</b><span class="s num">${isGold(c) ? '平均成本' : '成本匯率'} ${fxRateTxt(c, h.shares ? h.cost / h.shares : 0)}</span></div>
       <div class="kv"><span class="k">台幣現值</span><b class="num">${money(h.mv)}</b><span class="s num">成本 ${money(h.cost)}</span></div>
@@ -1500,7 +1506,7 @@ const MANUAL = [
     ['股票', '只算股票：總價值（市值）、總成本、未實現／已實現損益、本月與下月可領股息。外幣不算在這裡。'],
     ['帳戶資金', '帳戶現值＝帳戶餘額＋股票與外幣市值。投資總額＝存入－出金（＋用定期定額或其他來源還的借款、外幣存入）。帳戶餘額＝存入－出金－買進花費＋賣出淨收入＋現金股利－利息＋借入－從帳戶扣的還款。'],
     ['外幣', '每個幣別的持有金額、今日匯率、台幣市值和匯差損益。'],
-    ['黃金', '黃金存摺的持有公克數、平均成本、台銀牌價、市值和損益。市值用台銀黃金存摺「本行買入」價（賣回給銀行的價格）估算，平日跟著股價一起更新。'],
+    ['黃金', '黃金存摺的持有公克數、平均成本、台銀牌價、市值和損益。市值用台銀黃金存摺「本行買入」價（賣回給銀行的價格）估算，平日跟著股價一起更新。台銀網站擋住自動抓取時，改用櫃買中心黃金現貨「臺銀金」（台銀報價）換算每公克的買價當參考，畫面會標明「櫃買臺銀金」，和台銀牌價通常只差幾十元。'],
     ['大盤', '在「設定」→「大盤比較・追蹤股票」輸入代號或名稱（會跳出建議，點一下就加入）後，這裡會列出每檔股票從掛牌日到最新交易日的漲幅、同期加權指數的漲幅與點數、兩者差幾個百分點，以及「跟大盤同漲應為多少元」「照股價漲幅換算大盤應為幾點」。以掛牌日收盤為起點（00403A、00400A 用掛牌淨值），股價不含配息。剛加入的股票，要等下一次自動更新（平日 14:40～21:10）查好掛牌資料後才會出現。'],
     ['借款', '未還清的借款餘額、累積利息、扣除借款後淨值。每一筆借入是一張卡片，可左右滑。'],
     ['上方的台幣／日幣／美元', '把整個 App 的金額改用該幣別顯示，只是換算顯示，不會改到資料。']
@@ -1783,7 +1789,7 @@ function renderSheetInner(only) {
       ${t === 'fxint' ? '' : t === 'fxin' ? field('x-fxrate', '入帳匯率（1 ' + FX_CURS[cur][0] + '＝台幣，當作成本）', inp('x-fxrate', 'fxrate', f.fxrate ?? fxRateTxt(cur, fxRate(cur)).replace(/,/g, ''), 'class="num" type="text" inputmode="decimal"')) : `<div class="grid2">${field('x-fxrate', gold ? '成交單價（每公克台幣）' : '成交匯率（1 ' + FX_CURS[cur][0] + '＝台幣）', inp('x-fxrate', 'fxrate', f.fxrate ?? String(r), 'class="num" type="text" inputmode="decimal"'))}${field('x-fee', '手續費（台幣）', inp('x-fee', 'fee', f.fee, 'class="num" type="text" inputmode="numeric" placeholder="0"'))}</div>`}
       ${tri ? field('x-ftwd', gold ? '台幣金額（＝公克 × 單價，不含手續費）' : t === 'fxin' ? '換算台幣金額（＝外幣 × 匯率）' : '台幣金額（＝外幣 × 匯率，不含手續費）', inp('x-ftwd', 'ftwd', f.ftwd, 'class="num" type="text" inputmode="numeric" placeholder="0"')) + `<p class="small" style="margin:-4px 0 0">${gold ? '公克數、單價、台幣金額' : '外幣金額、匯率、台幣金額'}填好任兩個，第三個會自動算出來。</p>` : ''}
       <div class="card pad" data-live="fxnet" style="background:var(--bg);display:flex;justify-content:space-between;align-items:center;gap:8px">${t === 'fxint' ? `<span class="small">利息會加進持有的${FX_CURS[cur][0]}，以零成本計入</span><b class="num">+${fxAmt(cur, q)}</b>` : t === 'fxin' ? `<span class="k">不扣台幣餘額・換算台幣算進投資總額<br><span class="small">${FX_CURS[cur][0]} +${fxAmt(cur, q)}</span></span><b class="num" style="font-size:22px">≈$${grp(Math.round(net))}</b>` : `<span class="k">${t === 'fxbuy' ? '從台幣餘額扣除' : '存回台幣餘額'}</span><b class="num ${net < 0 ? '' : 'up'}" style="font-size:22px">${net < 0 ? '−' : '+'}$${grp(Math.abs(Math.round(net)))}</b>`}</div>
-      <p class="small" style="margin:0">${gold ? `目前持有 ${fxAmt(cur, held)}・${MARKET && MARKET.gold && MARKET.gold.buy ? `台銀黃金存摺 ${roc(MARKET.gold.date)} 本行買入 ${grp(MARKET.gold.buy)}／本行賣出 ${grp(MARKET.gold.sell)}` : '台銀牌價尚未更新'}。買進通常用「本行賣出」價、賣出用「本行買入」價，可改成實際成交價。` : `目前持有 ${fxAmt(cur, held)}・今日匯率 ${fxRateTxt(cur, fxRate(cur))}（${esc((MARKET && MARKET.fx && MARKET.fx.src) || '每日更新')}）。匯率可改成銀行實際成交的匯率。`}</p>
+      <p class="small" style="margin:0">${gold ? `目前持有 ${fxAmt(cur, held)}・${MARKET && MARKET.gold && MARKET.gold.buy ? goldQuoteTxt(MARKET.gold) : '黃金牌價尚未更新'}。買進通常用「本行賣出」價、賣出用「本行買入」價，可改成實際成交價。` : `目前持有 ${fxAmt(cur, held)}・今日匯率 ${fxRateTxt(cur, fxRate(cur))}（${esc((MARKET && MARKET.fx && MARKET.fx.src) || '每日更新')}）。匯率可改成銀行實際成交的匯率。`}</p>
       ${memoF(gold ? '例：台銀黃金存摺定期定額' : t === 'fxint' ? '例：美元定存 11 月利息' : t === 'fxin' ? '例：11 月日幣薪水' : '')}`;
   } else {
     const est = 0;

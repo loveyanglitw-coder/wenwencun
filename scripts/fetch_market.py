@@ -444,6 +444,30 @@ def bot_gold():
     return out
 
 
+def tpex_gold():
+    """備援：櫃買中心黃金現貨當日行情（AU9901 臺銀金，台銀當造市商；沒有時用 AU9902 一銀金）
+    報價單位是「台錢」(3.75 公克)，換算成每公克；買價≈本行買入、賣價≈本行賣出"""
+    rows = get_json('https://www.tpex.org.tw/openapi/v1/tpex_gold_latest')
+    by = {r.get('GoldCode'): r for r in rows or []}
+    for code, name in (('AU9901', '櫃買臺銀金'), ('AU9902', '櫃買一銀金')):
+        r = by.get(code)
+        if not r:
+            continue
+        b, sl = num(r.get('QuotedBuyingB.Price')), num(r.get('QuotedSellingS.Price'))
+        if not (b and sl):  # 沒有造市報價時改用前一日報價
+            b, sl = num(r.get('QuotedBuyingPrePrice')), num(r.get('QuotedSellingPrePrice'))
+        if not (b and sl):
+            continue
+        d = str(r.get('Date') or '')
+        date = f'{int(d[:-4]) + 1911}-{d[-4:-2]}-{d[-2:]}' if len(d) >= 7 else TODAY.isoformat()
+        out = {'date': date, 'buy': round(b / 3.75), 'sell': round(sl / 3.75), 'src': name}
+        pb = num(r.get('QuotedBuyingPrePrice'))
+        if pb:
+            out['prev'] = round(pb / 3.75)
+        return out
+    raise RuntimeError('櫃買黃金現貨沒有報價')
+
+
 def bot_fx():
     req = urllib.request.Request('https://rate.bot.com.tw/xrt/flcsv/0/day', headers={**UA, 'Accept': 'text/csv,*/*'})
     with urllib.request.urlopen(req, timeout=40) as r:
@@ -741,11 +765,15 @@ def main():
         say(f'匯率抓取失敗，沿用舊的：{e}')
     gold = old.get('gold')
     try:
-        new_gold = bot_gold()
+        try:
+            new_gold = bot_gold()
+        except Exception as e:  # noqa: BLE001  台銀常擋國外主機（GitHub），改用櫃買中心
+            say(f'台銀黃金牌價抓不到（{e}），改用櫃買中心黃金現貨')
+            new_gold = tpex_gold()
         if new_gold != gold:
             price_changed = True
         gold = new_gold
-        say(f"黃金存摺：{gold['date']} 本行買入 {gold['buy']}、本行賣出 {gold['sell']}（每公克）")
+        say(f"黃金（{gold['src']}）：{gold['date']} 買入 {gold['buy']}、賣出 {gold['sell']}（每公克）")
     except Exception as e:  # noqa: BLE001
         say(f'黃金牌價抓取失敗，沿用舊的：{e}')
     if not prices:
