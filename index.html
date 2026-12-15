@@ -184,6 +184,7 @@ nav.tabs .plus{justify-self:center;width:52px;height:52px;border-radius:18px;bac
 .loan-row{display:flex;flex-direction:column;gap:2px;width:100%;text-align:left;background:rgba(255,255,255,.07);border:0;border-radius:14px;padding:10px 12px;color:inherit;font:inherit;cursor:pointer}.loan-row .lr1{display:flex;justify-content:space-between;align-items:baseline;gap:8px}.loan-row .s{font-size:12px;opacity:.7}.loan-row .ltag{font-size:11px;padding:1px 7px;border-radius:999px;background:rgba(243,200,106,.18);color:#f3c86a;font-weight:600;margin-left:6px}.loan-row .lbar{height:6px;border-radius:3px;background:rgba(255,255,255,.12);overflow:hidden;margin:6px 0 2px}.loan-row .lbar i{display:block;height:100%;background:#f3c86a}.loan-chips{display:flex;flex-wrap:wrap;gap:6px}
 .loan-list{display:flex;flex-direction:column;gap:10px}.loan-card{display:flex;flex-direction:column;gap:8px;text-align:left;width:100%;background:var(--card);border-radius:18px}.loan-card .lc1{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}.loan-card .lc3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.loan-card .lc3>span{display:flex;flex-direction:column}
 .ln-track{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:12px;scrollbar-width:none;-webkit-overflow-scrolling:touch}.ln-track::-webkit-scrollbar{display:none}.ln-slide{flex:0 0 100%;scroll-snap-align:start}.ln-slide.off{opacity:.6}.ln-dots{margin-top:-4px}
+.mk-track{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:12px;scrollbar-width:none;-webkit-overflow-scrolling:touch}.mk-track::-webkit-scrollbar{display:none}.mk-slide{flex:0 0 100%;min-width:0;scroll-snap-align:start}.mk-dots{margin-top:-4px}.mk-slide .hrow{font-size:13px;gap:6px}.mk-slide .hrow>span:first-child{white-space:nowrap}.mk-slide .hrow>span:last-child{text-align:right}.mk-dots span{background:rgba(255,255,255,.25)}.mk-dots span.on{background:#fff}
 </style>
 </head>
 <body>
@@ -882,6 +883,7 @@ function render() {
   else html = ({ home: pageHome, ledger: pageLedger, hist: pageHist, cal: pageCal })[V.tab](a, m);
   painting = true; try { $('#app').innerHTML = banner() + html; } finally { painting = false; }
   renderNav();
+  const mt = $('.mk-track'); if (mt && V.mkIdx) { mt.style.scrollBehavior = 'auto'; mt.scrollLeft = Math.min(V.mkIdx, (+mt.dataset.n || 1) - 1) * (mt.clientWidth + 12); }
   const lt = $('.ln-track'); if (lt && V.lnIdx) { lt.style.scrollBehavior = 'auto'; lt.scrollLeft = Math.min(V.lnIdx, (+lt.dataset.n || 1) - 1) * (lt.clientWidth + 12); }
   const tt = $('.tgt-track'); if (tt && V.tgtIdx) { tt.style.scrollBehavior = 'auto'; tt.scrollLeft = Math.min(V.tgtIdx, (+tt.dataset.n || 1) - 1) * (tt.clientWidth + 12); }
   if (V.sheet) renderSheet(); else $('#sheetRoot').innerHTML = '';
@@ -959,21 +961,21 @@ function heroMkt() {
   const dv = (v, d, u) => `<span class="num ${cc(v)}">${v > 0 ? '+' : ''}${grp(v, d)}${u}</span>`;
   const dt = d => d.replace(/-/g, '/');
   const head = last ? `<div><div class="lbl">加權指數・${dt(last[0])}${mi && mi.date === last[0] && mi.chg ? `・今日 ${dv(mi.chg, 2, ' 點')}（${pc(mi.chg / (last[1] - mi.chg))}）` : ''}</div><div class="big">${grp(last[1], 2)}</div></div>` : `<div><div class="lbl">加權指數</div><div class="big" style="font-size:22px">${MARKET ? '下一次自動更新後就會出現' : '資料載入中…'}</div></div>`;
-  if (!T.length) return `${head}<div class="lbl" style="font-size:12px">到「帳戶與設定」→「設定」→「大盤比較・追蹤股票」加入代號，就能看它從掛牌到現在的漲幅跟大盤差多少。</div>`;
+  if (!T.length) return `${head}<div class="lbl" style="font-size:12px">到「帳戶與設定」→「設定」→「大盤比較・追蹤股票」加入代號，就能看它從掛牌到現在的漲跌幅跟大盤差多少。</div>`;
   const card = k => {
     const c = cmpCalc(k), L = LISTING && LISTING.codes && LISTING.codes[k];
     const title = `<div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><span><b class="num" style="color:#fff;font-size:16px">${esc(k)}</b> <span style="color:#fff">${esc(stockName(k))}</span></span><span style="font-size:12px;color:var(--hero-muted);white-space:nowrap">${c ? dt(c.listed) + ' 掛牌' : ''}</span></div>`;
-    if (!c) return `<div style="display:flex;flex-direction:column;gap:6px">${title}<div class="hrow"><span>${!LISTING || !MARKET ? '資料載入中…' : !L ? '剛加入追蹤，下一次自動更新（平日 14:40～21:10）後就會出現' : !(MARKET.prices && MARKET.prices[k]) ? '找不到這檔的最新收盤價' : '資料不足，還不能比較'}</span></div></div>`;
+    if (!c) return `<div class="mk-slide" style="display:flex;flex-direction:column;gap:6px">${title}<div class="hrow"><span>${!LISTING || !MARKET ? '資料載入中…' : !L ? '剛加入追蹤，下一次自動更新（平日 14:40～21:10）後就會出現' : !(MARKET.prices && MARKET.prices[k]) ? '找不到這檔的最新收盤價' : '資料不足，還不能比較'}</span></div></div>`;
     const win = c.gap >= 0;
-    return `<div style="display:flex;flex-direction:column;gap:7px">${title}
+    return `<div class="mk-slide" style="display:flex;flex-direction:column;gap:7px">${title}
       <div class="hrow"><span>${c.nav ? '掛牌淨值' : '股價'} <span class="num">${grp(c.p0, 2)} → ${grp(c.p1, 2)}</span></span><span>${dv(c.p1 - c.p0, 2, ' 元')}　${pc(c.sr)}</span></div>
       <div class="hrow"><span>大盤 <span class="num">${grp(c.i0, 0)} → ${grp(c.i1, 0)}</span></span><span>${dv(c.i1 - c.i0, 0, ' 點')}　${pc(c.ir)}</span></div>
-      <div class="hrow"><span>漲幅差距</span><span><b>${win ? '贏' : '輸'}大盤</b> <span class="num ${cc(c.gap)}">${grp(Math.abs(c.gap) * 100, 2)}</span> 個百分點</span></div>
-      <div class="hrow"><span>跟大盤同漲應為</span><span><span class="num">${grp(c.pEq, 2)} 元</span>　實際差 ${dv(c.p1 - c.pEq, 2, ' 元')}</span></div>
-      <div class="hrow"><span>照股價漲幅換算大盤</span><span><span class="num">${grp(c.iEq, 0)} 點</span>　實際差 ${dv(c.iEq - c.i1, 0, ' 點')}</span></div>
+      <div class="hrow"><span>漲跌幅差距</span><span><b>${win ? '贏' : '輸'}大盤</b> <span class="num ${cc(c.gap)}">${grp(Math.abs(c.gap) * 100, 2)}</span> 個百分點</span></div>
+      <div class="hrow"><span>跟大盤同漲跌應為</span><span><span class="num">${grp(c.pEq, 2)} 元</span>　實際差 ${dv(c.p1 - c.pEq, 2, ' 元')}</span></div>
+      <div class="hrow"><span>照股價漲跌幅換算大盤</span><span><span class="num">${grp(c.iEq, 0)} 點</span>　實際差 ${dv(c.iEq - c.i1, 0, ' 點')}</span></div>
       ${c.late ? `<div class="lbl" style="font-size:11px">大盤資料從 ${dt(c.from)} 起，從這天開始比</div>` : ''}</div>`;
   };
-  return `${head}${T.map(card).join('<div style="height:1px;background:rgba(255,255,255,.1)"></div>')}
+  return `${head}<div class="mk-track" data-n="${T.length}">${T.map(card).join('')}</div>${T.length > 1 ? `<div class="tgt-dots mk-dots" aria-hidden="true">${T.map((_, k) => `<span class="${k === Math.min(V.mkIdx || 0, T.length - 1) ? 'on' : ''}"></span>`).join('')}</div>` : ''}
     <div class="lbl" style="font-size:11px;line-height:1.5">以掛牌日收盤價（${Object.keys(CMP_NAV).join('、')} 用掛牌淨值）、當天加權指數收盤為起點，比到最新交易日收盤${last ? '（' + dt(last[0]) + '）' : ''}；股價不含配息。最新收盤與加權指數來自證交所、櫃買中心，平日 14:40～21:10 自動更新；掛牌資料由自動更新時查一次。</div>`;
 }
 function heroGold(a, m) {
@@ -1507,7 +1509,7 @@ const MANUAL = [
     ['帳戶資金', '帳戶現值＝帳戶餘額＋股票與外幣市值。投資總額＝存入－出金（＋用定期定額或其他來源還的借款、外幣存入）。帳戶餘額＝存入－出金－買進花費＋賣出淨收入＋現金股利－利息＋借入－從帳戶扣的還款。'],
     ['外幣', '每個幣別的持有金額、今日匯率、台幣市值和匯差損益。'],
     ['黃金', '黃金存摺的持有公克數、平均成本、台銀牌價、市值和損益。市值用台銀黃金存摺「本行買入」價（賣回給銀行的價格）估算，平日跟著股價一起更新。台銀網站擋住自動抓取時，改用櫃買中心黃金現貨「臺銀金」（台銀報價）換算每公克的買價當參考，畫面會標明「櫃買臺銀金」，和台銀牌價通常只差幾十元。'],
-    ['大盤', '在「設定」→「大盤比較・追蹤股票」輸入代號或名稱（會跳出建議，點一下就加入）後，這裡會列出每檔股票從掛牌日到最新交易日的漲幅、同期加權指數的漲幅與點數、兩者差幾個百分點，以及「跟大盤同漲應為多少元」「照股價漲幅換算大盤應為幾點」。以掛牌日收盤為起點（00403A、00400A 用掛牌淨值），股價不含配息。剛加入的股票，要等下一次自動更新（平日 14:40～21:10）查好掛牌資料後才會出現。'],
+    ['大盤', '在「設定」→「大盤比較・追蹤股票」輸入代號或名稱（會跳出建議，點一下就加入）後，這裡每檔股票一張卡片，左右滑切換（下方圓點是第幾檔），列出從掛牌日到最新交易日的漲跌幅、同期加權指數的漲跌幅與點數、兩者差幾個百分點，以及「跟大盤同漲跌應為多少元」「照股價漲跌幅換算大盤應為幾點」。以掛牌日收盤為起點（00403A、00400A 用掛牌淨值），股價不含配息。剛加入的股票，要等下一次自動更新（平日 14:40～21:10）查好掛牌資料後才會出現。'],
     ['借款', '未還清的借款餘額、累積利息、扣除借款後淨值。每一筆借入是一張卡片，可左右滑。'],
     ['上方的台幣／日幣／美元', '把整個 App 的金額改用該幣別顯示，只是換算顯示，不會改到資料。']
   ]],
@@ -2181,11 +2183,13 @@ function showSugg(q) {
   box.innerHTML = list.map((x, i) => `<button type="button" role="option" data-pick="${esc(x.code)}" class="${i === 0 ? 'on' : ''}"><b>${hl(x.code, q.trim())}</b><span>${hl(x.name, q.trim())}</span>${isJP(x.code) ? '<span class="tag jp-tag">日股</span>' : ''}${x.held ? '<span class="tag">持有中</span>' : ''}</button>`).join('');
   box.hidden = false;
 }
-// 目標張數左右滑：更新圓點、記住目前位置
+// 目標張數、借款卡、大盤追蹤股票左右滑：更新圓點、記住目前位置
 document.addEventListener('scroll', e => {
   const tr = e.target; if (!tr.classList) return;
+  const i = Math.round(tr.scrollLeft / Math.max(1, tr.clientWidth + 12));
+  if (tr.classList.contains('mk-track')) { V.mkIdx = i; tr.parentElement.querySelectorAll('.mk-dots span').forEach((d, j) => d.classList.toggle('on', j === i)); return; }
   const ln = tr.classList.contains('ln-track'); if (!ln && !tr.classList.contains('tgt-track')) return;
-  const i = Math.round(tr.scrollLeft / Math.max(1, tr.clientWidth + 12)); if (ln) V.lnIdx = i; else V.tgtIdx = i;
+  if (ln) V.lnIdx = i; else V.tgtIdx = i;
   const dots = tr.parentElement.querySelectorAll(ln ? '.ln-dots span' : '.tgt-dots:not(.ln-dots) span'); dots.forEach((d, j) => d.classList.toggle('on', j === i));
 }, true);
 // 目標張數：代號欄的關鍵字建議（代號或名稱）
