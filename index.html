@@ -540,11 +540,12 @@ function compute(a, raw) { // raw：日股用日圓原值計算（只拿來顯�
 let writeTimer = null, writing = Promise.resolve();
 function persist() {
   if (mode === 'demo') return;
+  if (mode === 'snap') { snapDirty = true; const b = snapLoad(); if (b) snapSave(b.uid, b.at, true); return; } // 還在等 Firebase：先存在這台手機，連好後再一起上傳
   clearTimeout(writeTimer);
   writeTimer = setTimeout(() => {
     const snap = JSON.parse(JSON.stringify(S));
     // 雲端帳本：直接交給 Firebase，離線時會先存在手機、連上網路後自動上傳（不等上一筆完成，免得離線時後面的修改沒存到）
-    if (store && store.kind === 'fb') { store.ref.set({ state: snap, updatedAt: Date.now() }).then(syncJpWatch, e => toast('儲存失敗：' + (e.code || e.message))); return; }
+    if (store && store.kind === 'fb') { const at = Date.now(); if (FB.user) snapSave(FB.user.uid, at); store.ref.set({ state: snap, updatedAt: at }).then(syncJpWatch, e => toast('儲存失敗：' + (e.code || e.message))); return; }
     writing = writing.then(async () => {
       try {
         if (store && store.kind === 'db') { await store.ref.set(snap); syncWatch(); }
@@ -566,6 +567,12 @@ const FB = { user: null, auth: null, err: '' };
 const EDITION = window.APP_EDITION === 'personal' ? 'personal' : 'public';
 const OWNERS = (window.OWNER_EMAILS || []).map(x => String(x).toLowerCase());
 if (EDITION === 'personal') document.title = '穩穩存・個人版';
+// 開機快照：每次讀到或存好雲端帳本，就在這台手機多留一份。下次開 App 時先顯示它，不用等 Firebase 登入連線（沒網路或訊號很差時可能要等很久）
+const SNAP_KEY = 'wwc-snap-' + EDITION;
+let snapDirty = false;
+function snapSave(uid, at, dirty) { try { localStorage.setItem(SNAP_KEY, JSON.stringify({ uid, at: at || 0, dirty: !!dirty, state: S })); } catch (e) {} }
+function snapLoad() { try { const x = JSON.parse(localStorage.getItem(SNAP_KEY) || 'null'); return x && x.uid && x.state ? x : null; } catch (e) { return null; } }
+function snapClear() { try { localStorage.removeItem(SNAP_KEY); } catch (e) {} }
 function loadScript(src) { return new Promise((ok, no) => { const x = document.createElement('script'); x.src = src; x.onload = ok; x.onerror = no; document.head.appendChild(x); }); }
 async function initFirebase(cfg) {
   const v = '10.12.2', base = `https://www.gstatic.com/firebasejs/${v}/`;
@@ -575,21 +582,30 @@ async function initFirebase(cfg) {
   const db = firebase.firestore();
   try { await db.enablePersistence({ synchronizeTabs: true }); } catch (e) {}
   FB.auth = firebase.auth();
-  try { await FB.auth.getRedirectResult(); } catch (e) { FB.err = loginError(e); }
+  try { await FB.auth.getRedirectResult(); } catch (e) { if (!e || e.code !== 'auth/network-request-failed') FB.err = loginError(e); }
   let unsub = null;
   FB.auth.onAuthStateChanged(user => {
     if (unsub) { unsub(); unsub = null; }
     FB.user = user;
-    if (!user) { store = null; mode = 'demo'; S = demoState(); V.needLogin = !V.browseDemo; applyMarket(); render(); return; }
+    if (!user) { snapClear(); snapDirty = false; store = null; mode = 'demo'; S = demoState(); V.needLogin = !V.browseDemo; applyMarket(); render(); return; }
     if (EDITION === 'personal' && OWNERS.length && !OWNERS.includes(String(user.email || '').toLowerCase())) {
-      FB.err = `這是私人版本，${user.email || '這個帳號'} 沒有使用權限。請改用公開版。`; V.needLogin = true; store = null; mode = 'demo'; S = demoState();
+      snapClear(); FB.err = `這是私人版本，${user.email || '這個帳號'} 沒有使用權限。請改用公開版。`; V.needLogin = true; store = null; mode = 'demo'; S = demoState();
       FB.auth.signOut(); render(); return;
     }
     V.needLogin = false; V.browseDemo = false;
     const ref = db.collection(EDITION === 'personal' ? 'personal' : 'users').doc(user.uid);
     store = { kind: 'fb', ref };
+    const boot = snapLoad(), sameUser = boot && boot.uid === user.uid;
+    if (boot && !sameUser) { snapClear(); snapDirty = false; }
     unsub = ref.onSnapshot(snap => {
-      if (snap.exists && snap.data().state) { S = normalize(snap.data().state); mode = 'saved'; }
+      // 手機裡沒有這份帳本的離線檔、又連不上網路：先別當成新帳號建立空白帳本（連線後會把雲端資料蓋掉），等連上再讀
+      if (!snap.exists && snap.metadata.fromCache) { if (mode !== 'snap') { V.needLogin = true; FB.err = '已登入，但這台手機還沒有帳本的離線檔。請連上網路，帳本就會自動出現。'; render(); } return; }
+      if (snap.exists && snap.data().state) {
+        const d = snap.data(); V.needLogin = false; FB.err = '';
+        if (mode === 'snap' && snapDirty && sameUser && (d.updatedAt || 0) === (boot.at || 0)) { snapDirty = false; mode = 'saved'; persist(); toast('載入期間記的帳已存好'); } // 雲端沒變過：保留剛剛記的
+        else { if (mode === 'snap' && snapDirty) toast('帳本在其他裝置改過，剛剛載入期間記的帳沒有存到，請再記一次'); snapDirty = false; S = normalize(d.state); mode = 'saved'; }
+        snapSave(user.uid, d.updatedAt || 0);
+      }
       else if (mode !== 'saved' || !snap.exists) { S = emptyState(); S.accounts[0].name = (user.displayName || '我的帳戶').slice(0, 20); mode = 'saved'; persist(); }
       applyMarket(); autoPost(); render(); syncJpWatch();
     }, e => { toast('讀取雲端資料失敗：' + (e.code || e.message)); });
@@ -611,8 +627,11 @@ function loginError(e) {
 async function initStore() {
   const cfg = window.FIREBASE_CONFIG;
   if (!(window.claude && window.claude.use) && cfg && cfg.apiKey) {
-    V.needLogin = true; render();
+    const boot = snapLoad();
+    if (boot) { S = normalize(boot.state); mode = 'snap'; snapDirty = !!boot.dirty; V.needLogin = false; applyMarket(); render(); }
+    else { V.needLogin = true; render(); }
     try { await initFirebase(cfg); } catch (e) {
+      if (boot) { toast('目前連不上網路，先顯示上次存的帳本；這時記的帳先存在手機，連上網路重開 App 後會自動上傳'); render(); return; }
       if (!navigator.onLine) { FB.err = '目前沒有網路，這台裝置還沒存過離線檔案。請連上網路打開一次，之後就能離線使用。'; toast(FB.err); render(); return; }
       V.needLogin = false; FB.err = '無法連到 Firebase，暫時改存在這台裝置'; useLocal(); toast(FB.err); }
     return;
@@ -711,7 +730,7 @@ function applyMarket() {
     }
   }
   S.feedAt = MARKET.updated || MARKET.date;
-  if (newEv && mode !== 'demo') { autoPost(); persist(); }
+  if (newEv && mode !== 'demo' && mode !== 'snap') { autoPost(); persist(); }
 }
 
 /* ---- automatic dividend posting: on pay date, record cash / stock dividends from announced events ---- */
@@ -724,7 +743,7 @@ function divCalc(a, code, e) {
   return { sh, gross, nhi, remit, net: Math.max(0, gross - nhi - remit), stockSh };
 }
 function autoPost() {
-  if (mode === 'demo') return;
+  if (mode === 'demo' || mode === 'snap') return;
   // 清掉自動入帳造成的重複：同一次配息已經有手動紀錄（日期為除息日或發放日）時，移除自動那筆
   let fixed = 0;
   for (const a of S.accounts) {
@@ -890,6 +909,7 @@ function render() {
 }
 function banner() {
   if (mode === 'demo') return `<div class="banner warn" style="margin-top:4px"><span class="sp"><b class="gold">範例資料</b>　可以隨意試記，但不會儲存。${FB.auth ? '登入後開始記自己的帳。' : '要開始記自己的帳，按右邊按鈕。'}</span><button class="btn small primary" data-a="${FB.auth ? 'showLogin' : 'startFresh'}">${FB.auth ? '登入' : '開始記我的帳'}</button></div>`;
+  if (mode === 'snap') return `<div class="banner" style="margin-top:4px"><span class="sp"><b>正在連線帳本…</b>　先顯示上次存的資料，連好後自動更新；這時記的帳會先存在手機。</span></div>`;
   if (mode === 'local') return `<div class="banner warn" style="margin-top:4px"><span class="sp"><b class="gold">只存在這台裝置</b>　目前連不到雲端儲存，請定期到帳戶頁匯出備份。</span></div>`;
   return '';
 }
@@ -1551,7 +1571,7 @@ const MANUAL = [
     ['匯出 Excel', '「設定」→「匯出 Excel」會把目前帳戶匯出成 Excel 檔，內有總覽、交易紀錄、庫存損益、股利、實現損益 5 個工作表。手機會跳出分享選單，可存到檔案或用 Excel 打開。這個檔案方便自己看或做表，不能拿來匯入還原，備份請用上面的「匯出」。']
   ]],
   ['常見問題', [
-    ['可以離線使用嗎？', '可以。有網路時打開過一次，之後沒網路也能打開 App、查看帳本和記帳，畫面上方會顯示「離線中」。離線時的修改先存在這台手機，連上網路後自動同步到雲端。股價停在最後一次更新的資料。注意：不要在兩台裝置同時離線修改，後連線的那台會蓋過先前的內容。'],
+    ['可以離線使用嗎？', '可以。有網路時打開過一次，之後沒網路也能打開 App、查看帳本和記帳，畫面上方會顯示「離線中」。在沒網路或訊號很差的地方開 App，會先顯示上次存的帳本（上方顯示「正在連線帳本…」），不用等登入連線；這時記的帳也會先存在手機。離線時的修改先存在這台手機，連上網路後自動同步到雲端。股價停在最後一次更新的資料。注意：不要在兩台裝置同時離線修改，後連線的那台會蓋過先前的內容。'],
     ['帳戶餘額為什麼是負的？', '通常是有買進但沒記到對應的存入，或是用借來的錢買股票。補上「存入」或「借入」，餘額就會正確。'],
     ['換了新版沒看到新功能？', '把 App 完全關掉再打開，就會載入最新版。'],
     ['可以一次刪掉一檔股票嗎？', '可以，在「帳本 → 庫存損益」點那檔股票，拉到最下面按「刪除這檔」。']

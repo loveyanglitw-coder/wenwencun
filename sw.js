@@ -24,7 +24,14 @@ self.addEventListener('fetch', e => {
   }
   const fresh = e.request.mode === 'navigate' || /\/$|index\.html|edition\.js|market\.json|listing\.json|firebase-config\.js/.test(url.pathname);
   if (fresh) {
-    e.respondWith(fetch(e.request).then(r => save(e.request, r)).catch(() => caches.match(e.request, { ignoreSearch: true }).then(hit => hit || (e.request.mode === 'navigate' ? caches.match('./index.html') : undefined))));
+    // 先抓最新的；訊號很差、網路卡住時最多等 4 秒，就改用上次存的，免得開 App 一直白畫面
+    const cached = () => caches.match(e.request, { ignoreSearch: true }).then(hit => hit || (e.request.mode === 'navigate' ? caches.match('./index.html') : undefined));
+    e.respondWith(new Promise(done => {
+      let over = false;
+      const net = fetch(e.request).then(r => save(e.request, r));
+      const t = setTimeout(() => cached().then(hit => { if (hit && !over) { over = true; done(hit); } }), 4000);
+      net.then(r => { clearTimeout(t); if (!over) { over = true; done(r); } }, () => { clearTimeout(t); cached().then(hit => { if (!over) { over = true; done(hit || Response.error()); } }); });
+    }));
     return;
   }
   e.respondWith(caches.match(e.request).then(hit => {
