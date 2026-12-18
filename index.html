@@ -308,7 +308,7 @@ let S = demoState();
 let painting = false;
 let mode = 'demo';     // demo | saved | local
 let store = null;      // {kind:'db', ref} | {kind:'local'}
-const V = { heroView: (() => { try { return localStorage.getItem('wwc-hero') === 'acct' ? 'acct' : 'stock'; } catch (x) { return 'stock'; } })(), tab: 'home', page: null, code: null, ledger: 'hold', hist: 'chart', calView: 'cal', calMonth: todayISO().slice(0, 7), calOn: { ex: true, pay: true }, metric: 'div', openAcc: null, budget: 10000, plan: { m: 10000, y: null, g: 2, re: true }, armed: null };
+const V = { heroView: (() => { try { return localStorage.getItem('wwc-hero') === 'stock' ? 'stock' : 'acct'; } catch (x) { return 'acct'; } })(), tab: 'home', page: null, code: null, ledger: 'hold', hist: 'chart', calView: 'cal', calMonth: todayISO().slice(0, 7), calOn: { ex: true, pay: true }, metric: 'div', openAcc: null, budget: 10000, plan: { m: 10000, y: null, g: 2, re: true }, armed: null };
 try { const t = localStorage.getItem('wwc-tab'); if (['home', 'ledger', 'hist', 'cal'].includes(t)) V.tab = t; } catch (e) {}
 
 const acc = () => S.accounts.find(a => a.id === S.cur) || S.accounts[0];
@@ -1056,7 +1056,7 @@ function pageHome(a, m) {
   </div>
   ${fxNote()}
   <section class="hero">
-    <div class="hseg" role="tablist">${[['stock', '股票'], ['acct', '帳戶資金'], ['fx', '外幣'], ['gold', '黃金']].concat(LOAN_ON ? [['loan', '借款']] : [], [['mkt', '大盤']]).map(([k, n]) => `<button role="tab" aria-selected="${V.heroView === k}" class="${V.heroView === k ? 'on' : ''}" data-a="heroView" data-v="${k}">${n}</button>`).join('')}</div>
+    <div class="hseg" role="tablist">${[['acct', '帳戶資金'], ['stock', '股票'], ['fx', '外幣'], ['gold', '黃金']].concat(LOAN_ON ? [['loan', '借款']] : [], [['mkt', '大盤']]).map(([k, n]) => `<button role="tab" aria-selected="${V.heroView === k}" class="${V.heroView === k ? 'on' : ''}" data-a="heroView" data-v="${k}">${n}</button>`).join('')}</div>
 ${V.heroView === 'gold' ? heroGold(a, m) : V.heroView === 'mkt' ? heroMkt() : V.heroView === 'loan' && LOAN_ON ? heroLoan(a, m) : V.heroView === 'fx' ? heroFx(a, m) : V.heroView === 'acct' ? `    <div><div class="lbl">帳戶現值（含帳戶餘額）</div><div class="big">${money(m.value)}</div><div class="lbl" style="font-size:12px">帳戶淨值 <span class="num">${money(m.netValue)}</span>・扣除預估賣出費用</div></div>
     <div style="display:flex;flex-direction:column;gap:8px">
       <div class="hrow"><span>投資總額（存入−出金${m.repayExt ? '＋定額還款' : ''}）</span><span class="num">${money(m.invest)}</span></div>
@@ -1525,8 +1525,8 @@ const MANUAL = [
     ['建議順序', '先記「資金 → 存入」放進證券戶的錢，再記買進。這樣「帳戶餘額」才會正確，不會變負數。']
   ]],
   ['總覽黑欄怎麼看', [
-    ['股票', '只算股票：總價值（市值）、總成本、未實現／已實現損益、本月與下月可領股息。外幣不算在這裡。'],
     ['帳戶資金', '帳戶現值＝帳戶餘額＋股票與外幣市值。投資總額＝存入－出金（＋用定期定額或其他來源還的借款、外幣存入）。帳戶餘額＝存入－出金－買進花費＋賣出淨收入＋現金股利－利息＋借入－從帳戶扣的還款。'],
+    ['股票', '只算股票：總價值（市值）、總成本、未實現／已實現損益、本月與下月可領股息。外幣不算在這裡。'],
     ['外幣', '每個幣別的持有金額、今日匯率、台幣市值和匯差損益。'],
     ['黃金', '黃金存摺的持有公克數、平均成本、台銀牌價、市值和損益。市值用台銀黃金存摺「本行買入」價（賣回給銀行的價格）估算，平日跟著股價一起更新。台銀網站擋住自動抓取時，改用櫃買中心黃金現貨「臺銀金」（台銀報價）換算每公克的買價當參考，畫面會標明「櫃買臺銀金」，和台銀牌價通常只差幾十元。'],
     ['大盤', '在「設定」→「大盤比較・追蹤股票」輸入代號或名稱（會跳出建議，點一下就加入）後，這裡每檔股票一張卡片，左右滑切換（下方圓點是第幾檔），列出從掛牌日到最新交易日的漲跌幅、同期加權指數的漲跌幅與點數、兩者差幾個百分點，以及「跟大盤同漲跌應為多少元」「照股價漲跌幅換算大盤應為幾點」。以掛牌日收盤為起點（00403A、00400A 用掛牌淨值），股價不含配息。剛加入的股票，要等下一次自動更新（平日 14:40～21:10）查好掛牌資料後才會出現。'],
