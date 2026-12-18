@@ -529,7 +529,7 @@ function heroFut() {
       <div class="hrow"><span>累計手續費／期交稅</span><span class="num">${money(s.fee)}／${money(s.tax)}</span></div>
     </div>
     <div class="tiles">
-      <button class="tile" data-a="ledgerGo" data-v="fut"><span class="small">未平倉＋已實現</span><span class="v ${cls(s.total)}">${money(s.total, 1)}</span><span class="small">${s.open.length && s.unN < s.open.length ? '有部位未填現價' : '期貨總損益'}</span></button>
+      <button class="tile" data-a="ledgerGo" data-v="fut"><span class="small">期貨總損益</span><span class="v ${cls(s.real)}">${money(s.real, 1)}</span><span class="small">已實現</span></button>
       <button class="tile" data-a="ledgerGo" data-v="fut"><span class="small">未平倉部位</span><span class="v">${s.open.length} 檔・${grp(s.oq)} 口</span><span class="small">管理期貨 ›</span></button>
     </div>`;
 }
@@ -1301,6 +1301,8 @@ function pageSettings() {
       <p><b>總損益</b> ＝ 股票已實現價差 ＋ 股利 ＋ 期貨已實現 − 已繳借款利息；不含股票未實現與期貨未平倉。報酬率 ＝ 損益 ÷ 投資總額。</p></details>
     <details><summary><b>總覽「股票」的累計總損益</b></summary>
       <p>＝ 已實現價差 ＋ 股利，不含未實現損益。</p></details>
+    <details><summary><b>總覽「期貨」的期貨總損益</b></summary>
+      <p>＝ 期貨已平倉的損益（已扣手續費、期交稅），不含未平倉部位的損益；未平倉損益另外顯示在上方。</p></details>
     <details><summary><b>借款：算進帳戶餘額、錢從哪裡付</b></summary>
       <p><b>算進帳戶餘額</b>：借來的錢拿來買股就選「算進去」，借入本金會加進帳戶餘額。錢沒進證券帳戶，或已經在帳戶交易記成「存入」，選「不算」以免重複。</p>
       <p><b>錢從哪裡付</b>（還本金、繳利息）：「證券帳戶裡的錢」會從帳戶餘額扣；「帳戶外的錢」（薪水、定存）不扣帳戶餘額，改算進投資總額。</p></details>
@@ -1314,7 +1316,7 @@ function pageSettings() {
   <div class="h2row"><h2>登入帳號</h2></div>
   <div class="card pad" style="display:flex;align-items:center;gap:10px"><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis">${esc((FB.user && FB.user.email) || '')}</span><button class="btn small" data-a="logout">${V.delArm === 'logout' ? '確定登出' : '登出'}</button></div>
   <div class="h2row"><h2>資料</h2></div>
-  <div class="card pad"><p style="margin:0 0 6px">${esc(st)}</p><p class="small" style="margin:0">共 ${S.trades.length} 筆紀錄・收盤價 ${esc(UNI.asof ? roc(UNI.asof) : '尚未載入')}（平日 14:40～21:10 由排程更新）・平均成本法・程式版本 1218f</p></div>`;
+  <div class="card pad"><p style="margin:0 0 6px">${esc(st)}</p><p class="small" style="margin:0">共 ${S.trades.length} 筆紀錄・收盤價 ${esc(UNI.asof ? roc(UNI.asof) : '尚未載入')}（平日 14:40～21:10 由排程更新）・平均成本法・程式版本 1218g</p></div>`;
 }
 function renderNav() {
   const it = (tab, label, icon) => `<button data-a="tab" data-v="${tab}" ${V.tab === tab && !V.page ? 'aria-current="page"' : ''}>${ic(icon, V.tab === tab && !V.page ? 2 : 1.8)}${label}</button>`;
