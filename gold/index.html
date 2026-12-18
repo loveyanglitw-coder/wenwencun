@@ -185,6 +185,7 @@ nav.tabs .plus{justify-self:center;width:52px;height:52px;border-radius:18px;bac
 textarea.csv{width:100%;min-height:140px;border:1px solid var(--line);border-radius:12px;background:var(--card);padding:10px;font:13px/1.4 var(--f-num)}
 .lr{display:flex;justify-content:space-between;gap:8px;font-size:13px}.lr>span:first-child{color:var(--muted)}.lr b{font:500 14px var(--f-num)}
 @media (prefers-reduced-motion:no-preference){.sheet{animation:up .22s ease-out}@keyframes up{from{transform:translateY(40px);opacity:.4}}}
+.manual details{border-top:1px solid var(--line);padding:8px 0}.manual details:first-child{border-top:0}.manual summary{cursor:pointer}.manual p{margin:6px 0 0}
 </style>
 </head>
 <body>
@@ -987,7 +988,7 @@ function heroFund(m) {
       ${f.lout ? `<div class="hrow"><span>借款餘額 <span style="font-size:11px">（算進帳戶餘額的借款）</span></span><span class="num">−${money(f.lout)}</span></div>` : ''}
       ${f.lint ? `<div class="hrow"><span>已繳借款利息 <span style="font-size:11px">（借款頁的繳利息${f.ext ? '，含帳戶外的錢付的' : ''}）</span></span><span class="num">−${money(f.lint)}</span></div>` : ''}
     </div>
-    <div class="tiles">${tile('股票損益', f.stockPL, f.rS)}${tile('總損益（已實現＋股利' + (f.hasFut ? '＋期貨已實現' : '') + (f.lint ? '－利息' : '') + '）', f.totPL, f.rT)}</div>`;
+    <div class="tiles">${tile('股票損益', f.stockPL, f.rS)}${tile('總損益', f.totPL, f.rT)}</div>`;
 }
 function heroLoan(m) {
   const ls = loanSum(m), act = ls.list.filter(x => !x.done).length, net = m.total - ls.accr;
@@ -1288,12 +1289,32 @@ function pageSettings() {
     <p class="small" style="margin:0">CSV 欄位：日期, 帳戶, 類型, 代號, 名稱, 股數, 價格, 賣出價, 手續費, 稅, 借券費, 利息, 股利金額, 其他費用, 備註。類型填「現股買進、現股賣出、融資買進、融資賣出、融券賣出、融券回補、當沖、現金股利、股票股利」。日期可用民國年（115/10/20）。手續費、稅空白會自動計算。先匯出一次就有範本。</p>
     <div id="impMsg"></div>
   </div>
+  <div class="h2row"><h2>使用手冊</h2></div>
+  <div class="card pad manual" style="display:flex;flex-direction:column;gap:6px;font-size:14px;line-height:1.7">
+    <details><summary><b>總覽「帳戶資金」各數字怎麼算</b></summary>
+      <p><b>投資總額</b> ＝ 存入 − 出金 ＋ 用帳戶外的錢還的借款本金與利息。</p>
+      <p><b>帳戶餘額</b> ＝ 投資總額（存入 − 出金）− 庫存成本 ＋ 股票已實現價差 ＋ 股利 ＋ 期貨已實現 ＋ 借入本金（設成「算進帳戶餘額」的借款）− 用證券帳戶付的還本金 − 用證券帳戶付的利息。</p>
+      <p><b>借款餘額</b>：設成「算進帳戶餘額」的借款，目前還欠的本金。</p>
+      <p><b>已繳借款利息</b>：借款頁記的「繳利息」與「本加息」裡的利息（不論用哪裡的錢付）。</p>
+      <p><b>帳戶現值</b> ＝ 股票市值 ＋ 帳戶餘額 ＋ 期貨未平倉損益。<b>帳戶淨值</b>再扣掉股票的預估賣出費用。<b>扣除借款後淨值</b> ＝ 帳戶現值 − 借款餘額。</p>
+      <p><b>股票損益</b> ＝ 已實現價差 ＋ 未實現損益（已扣預估賣出費用）。</p>
+      <p><b>總損益</b> ＝ 股票已實現價差 ＋ 股利 ＋ 期貨已實現 − 已繳借款利息；不含股票未實現與期貨未平倉。報酬率 ＝ 損益 ÷ 投資總額。</p></details>
+    <details><summary><b>總覽「股票」的累計總損益</b></summary>
+      <p>＝ 已實現價差 ＋ 股利，不含未實現損益。</p></details>
+    <details><summary><b>借款：算進帳戶餘額、錢從哪裡付</b></summary>
+      <p><b>算進帳戶餘額</b>：借來的錢拿來買股就選「算進去」，借入本金會加進帳戶餘額。錢沒進證券帳戶，或已經在帳戶交易記成「存入」，選「不算」以免重複。</p>
+      <p><b>錢從哪裡付</b>（還本金、繳利息）：「證券帳戶裡的錢」會從帳戶餘額扣；「帳戶外的錢」（薪水、定存）不扣帳戶餘額，改算進投資總額。</p></details>
+    <details><summary><b>離線使用</b></summary>
+      <p>每支手機第一次要有網路登入，之後沒網路也能打開、查看、記帳。右上角「離線・待同步」表示有資料還沒上傳，連上網路會自動上傳；待同步時請不要登出。</p></details>
+    <details><summary><b>備份與搬家</b></summary>
+      <p>「完整備份」可匯出所有帳戶、交易、借款、期貨與設定；匯入同一份備份不會重複。</p></details>
+  </div>
   <div class="h2row"><h2>完整備份</h2></div>
   <div class="card pad" style="display:flex;flex-direction:column;gap:8px"><div class="btns"><button class="btn" data-a="bakExp">匯出完整備份</button><label class="btn" for="bakFile">匯入完整備份</label><input id="bakFile" type="file" accept=".json,application/json" hidden></div><p class="small" style="margin:0">包含所有帳戶、交易、借款、期貨與設定（JSON 檔）。從舊版搬家：在舊版黃金屋按「匯出完整備份」，再到這裡按「匯入完整備份」選那個檔案；重複匯入不會重複。</p><div id="bakMsg"></div></div>
   <div class="h2row"><h2>登入帳號</h2></div>
   <div class="card pad" style="display:flex;align-items:center;gap:10px"><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis">${esc((FB.user && FB.user.email) || '')}</span><button class="btn small" data-a="logout">${V.delArm === 'logout' ? '確定登出' : '登出'}</button></div>
   <div class="h2row"><h2>資料</h2></div>
-  <div class="card pad"><p style="margin:0 0 6px">${esc(st)}</p><p class="small" style="margin:0">共 ${S.trades.length} 筆紀錄・收盤價 ${esc(UNI.asof ? roc(UNI.asof) : '尚未載入')}（平日 14:40～21:10 由排程更新）・平均成本法・程式版本 1218d</p></div>`;
+  <div class="card pad"><p style="margin:0 0 6px">${esc(st)}</p><p class="small" style="margin:0">共 ${S.trades.length} 筆紀錄・收盤價 ${esc(UNI.asof ? roc(UNI.asof) : '尚未載入')}（平日 14:40～21:10 由排程更新）・平均成本法・程式版本 1218e</p></div>`;
 }
 function renderNav() {
   const it = (tab, label, icon) => `<button data-a="tab" data-v="${tab}" ${V.tab === tab && !V.page ? 'aria-current="page"' : ''}>${ic(icon, V.tab === tab && !V.page ? 2 : 1.8)}${label}</button>`;
