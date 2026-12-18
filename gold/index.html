@@ -986,7 +986,7 @@ function heroFund(m) {
       <div class="hrow"><span>帳戶餘額 <span style="font-size:11px">（含${f.lnet ? '借款、' : ''}期貨已實現${f.lint ? '、扣已繳利息' : ''}）</span></span><span class="num ${hc(f.bal)}">${money(f.bal, 1)}</span></div>
       ${f.lout ? `<div class="hrow"><span>借款餘額 <span style="font-size:11px">（算進帳戶餘額的借款）</span></span><span class="num">−${money(f.lout)}</span></div>` : ''}
       ${f.lint ? `<div class="hrow"><span>已繳借款利息 <span style="font-size:11px">（借款頁的繳利息${f.ext ? '，含帳戶外的錢付的' : ''}）</span></span><span class="num">−${money(f.lint)}</span></div>` : ''}
-      ${f.hasFut || m.realSum ? `<div class="hrow"><span>股期損益 <span style="font-size:11px">（股票已實現${f.hasFut ? '＋期貨已實現' + (f.futUn ? '＋未平倉' : '') : ''}）</span></span><span class="num ${hc(m.realSum + f.fut)}">${money(m.realSum + f.fut, 1)}</span></div>` : ''}
+      ${f.hasFut || m.realSum || m.divSum ? `<div class="hrow"><span>股期損益 <span style="font-size:11px">（股票已實現＋股利${f.hasFut ? '＋期貨已實現' + (f.futUn ? '＋未平倉' : '') : ''}）</span></span><span class="num ${hc(m.realSum + m.divSum + f.fut)}">${money(m.realSum + m.divSum + f.fut, 1)}</span></div>` : ''}
     </div>
     <div class="tiles">${tile('股票損益', f.stockPL, f.rS)}${tile('總損益（含息' + (f.hasFut ? '＋期貨' : '') + (f.lint ? '－利息' : '') + '）', f.totPL, f.rT)}</div>`;
 }
@@ -1294,7 +1294,7 @@ function pageSettings() {
   <div class="h2row"><h2>登入帳號</h2></div>
   <div class="card pad" style="display:flex;align-items:center;gap:10px"><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis">${esc((FB.user && FB.user.email) || '')}</span><button class="btn small" data-a="logout">${V.delArm === 'logout' ? '確定登出' : '登出'}</button></div>
   <div class="h2row"><h2>資料</h2></div>
-  <div class="card pad"><p style="margin:0 0 6px">${esc(st)}</p><p class="small" style="margin:0">共 ${S.trades.length} 筆紀錄・收盤價 ${esc(UNI.asof ? roc(UNI.asof) : '尚未載入')}（平日 14:40～21:10 由排程更新）・平均成本法・程式版本 1218a</p></div>`;
+  <div class="card pad"><p style="margin:0 0 6px">${esc(st)}</p><p class="small" style="margin:0">共 ${S.trades.length} 筆紀錄・收盤價 ${esc(UNI.asof ? roc(UNI.asof) : '尚未載入')}（平日 14:40～21:10 由排程更新）・平均成本法・程式版本 1218b</p></div>`;
 }
 function renderNav() {
   const it = (tab, label, icon) => `<button data-a="tab" data-v="${tab}" ${V.tab === tab && !V.page ? 'aria-current="page"' : ''}>${ic(icon, V.tab === tab && !V.page ? 2 : 1.8)}${label}</button>`;
