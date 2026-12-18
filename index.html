@@ -508,7 +508,7 @@ function compute(a, raw) { // raw：日股用日圓原值計算（只拿來顯�
   const invest = inSum - outSum + repayExt;
   const balance = inSum - outSum - buySum + sellNet + cashSum - loanSum + borrowSum - (repaySum - repayExt), loanBal = borrowSum - repaySum;
   const sellCost = holds.reduce((s, h) => s + (isJP(h.code) || isFX(h.code) ? 0 : feeFor(a, h.mv) + Math.floor(h.mv * taxRate(h.code))), 0);
-  const stockPL = unreal + real, netDiv = cashSum - loanSum, total = stockPL + netDiv;
+  const stockPL = unreal, netDiv = cashSum - loanSum, total = real + netDiv; // 股票損益＝只算未實現；總損益＝已實現＋股息（扣利息）
   const days = firstIn ? daysBetween(firstIn, today) : 0;
   // dividends expected this / next month from announced events
   const ym = today.slice(0, 7), nd = new Date(today); nd.setDate(1); nd.setMonth(nd.getMonth() + 1); const ym2 = nd.toISOString().slice(0, 7);
@@ -1063,8 +1063,8 @@ ${V.heroView === 'gold' ? heroGold(a, m) : V.heroView === 'mkt' ? heroMkt() : V.
       <div class="hrow"><span>帳戶餘額${m.balance < 0 ? '<span style="font-size:11px;opacity:.7">（負數＝已動用質押借款）</span>' : ''}</span><span class="num ${m.balance < 0 ? 'downc' : ''}">${money(m.balance)}</span></div>
     </div>
     <div class="tiles">
-      <button class="tile" data-a="tab" data-v="ledger"><span class="small">股票損益</span><span class="v num ${cls(m.stockPL)}" style="font-size:clamp(17px,5.2vw,21px);white-space:nowrap">${arrow(m.stockPL)}${money(m.stockPL, { plus: true })}</span><span class="small num">${pct(m.stockRet)}・年化 ${pct(m.stockAnn)}</span></button>
-      <button class="tile" data-a="tab" data-v="ledger"><span class="small">總損益（含息）</span><span class="v num ${cls(m.total)}" style="font-size:clamp(17px,5.2vw,21px);white-space:nowrap">${arrow(m.total)}${money(m.total, { plus: true })}</span><span class="small num">${pct(m.totalRet)}・年化 ${pct(m.totalAnn)}</span></button>
+      <button class="tile" data-a="tab" data-v="ledger"><span class="small">股票損益（未實現）</span><span class="v num ${cls(m.stockPL)}" style="font-size:clamp(17px,5.2vw,21px);white-space:nowrap">${arrow(m.stockPL)}${money(m.stockPL, { plus: true })}</span><span class="small num">${pct(m.stockRet)}・年化 ${pct(m.stockAnn)}</span></button>
+      <button class="tile" data-a="tab" data-v="ledger"><span class="small">總損益（已實現＋股息）</span><span class="v num ${cls(m.total)}" style="font-size:clamp(17px,5.2vw,21px);white-space:nowrap">${arrow(m.total)}${money(m.total, { plus: true })}</span><span class="small num">${pct(m.totalRet)}・年化 ${pct(m.totalAnn)}</span></button>
     </div>` : ((ms) => `    <div><div class="lbl">總價值（股票市值）</div><div class="big">${money(ms.mv)}</div><div class="lbl" style="font-size:12px">${pdate ? '股價 ' + roc(pdate) : '尚未有股價'}${ms.todayPL ? `・今日 <span class="${ms.todayPL > 0 ? 'upc' : 'downc'} num">${arrow(ms.todayPL)}${money(ms.todayPL, { plus: true })}</span>` : ''}</div></div>
     <div style="display:flex;flex-direction:column;gap:8px">
       <div class="hrow"><span>總成本</span><span class="num">${money(ms.cost)}</span></div>
@@ -1480,8 +1480,8 @@ function pageAccounts(a0, m0) {
           ${kv('投資總額', money(m.invest))}${kv('帳戶餘額', money(m.balance) + (m.invest ? `<span class="small">（${pct(m.balance / m.invest, 2, false)}）</span>` : ''))}
           ${kv('股票市值', money(m.mv))}${kv('帳戶現值', money(m.value))}
           ${kv('累計最後股利', money(m.netDiv), 'gold')}${kv('帳戶淨值', money(m.netValue))}
-          ${kv('股票損益', money(m.stockPL, { plus: true }), cls(m.stockPL))}${kv('報酬率／年化', pct(m.stockRet) + ' / ' + pct(m.stockAnn, 1), cls(m.stockPL))}
-          ${kv('總損益（含息）', money(m.total, { plus: true }), cls(m.total))}${kv('含息報酬率／年化', pct(m.totalRet) + ' / ' + pct(m.totalAnn, 1), cls(m.total))}
+          ${kv('股票損益（未實現）', money(m.stockPL, { plus: true }), cls(m.stockPL))}${kv('報酬率／年化', pct(m.stockRet) + ' / ' + pct(m.stockAnn, 1), cls(m.stockPL))}
+          ${kv('總損益（已實現＋股息）', money(m.total, { plus: true }), cls(m.total))}${kv('總報酬率／年化', pct(m.totalRet) + ' / ' + pct(m.totalAnn, 1), cls(m.total))}
         </div>
         <div class="grid2">
           <div class="field"><label for="n-${a.id}">帳戶名稱</label><input id="n-${a.id}" value="${esc(a.name)}" maxlength="20" data-f="accName" data-id="${a.id}"></div>
@@ -1525,7 +1525,7 @@ const MANUAL = [
     ['建議順序', '先記「資金 → 存入」放進證券戶的錢，再記買進。這樣「帳戶餘額」才會正確，不會變負數。']
   ]],
   ['總覽黑欄怎麼看', [
-    ['帳戶資金', '帳戶現值＝帳戶餘額＋股票與外幣市值。投資總額＝存入－出金（＋用定期定額或其他來源還的借款、外幣存入）。帳戶餘額＝存入－出金－買進花費＋賣出淨收入＋現金股利－利息＋借入－從帳戶扣的還款。'],
+    ['帳戶資金', '帳戶現值＝帳戶餘額＋股票與外幣市值。投資總額＝存入－出金（＋用定期定額或其他來源還的借款、外幣存入）。帳戶餘額＝存入－出金－買進花費＋賣出淨收入＋現金股利－利息＋借入－從帳戶扣的還款。股票損益＝只算未實現（目前持有部位的市值－持有成本，含外幣與黃金）；總損益＝已實現損益＋累計股息（扣利息）。兩者的報酬率都是除以投資總額，年化從第一筆存入起算。'],
     ['股票', '只算股票：總價值（市值）、總成本、未實現／已實現損益、本月與下月可領股息。外幣不算在這裡。'],
     ['外幣', '每個幣別的持有金額、今日匯率、台幣市值和匯差損益。'],
     ['黃金', '黃金存摺的持有公克數、平均成本、台銀牌價、市值和損益。市值用台銀黃金存摺「本行買入」價（賣回給銀行的價格）估算，平日跟著股價一起更新。台銀網站擋住自動抓取時，改用櫃買中心黃金現貨「臺銀金」（台銀報價）換算每公克的買價當參考，畫面會標明「櫃買臺銀金」，和台銀牌價通常只差幾十元。'],
@@ -2403,7 +2403,7 @@ function xlsxSheets(a) {
     ['帳戶餘額', I(m.balance), '帳戶裡的現金'], ['股票市值', I(m.mv), ''], ['持有成本', I(m.cost), ''], ['未實現損益', I(m.unreal), ''],
     ['已實現損益', I(m.real), '賣出的價差'], ['累計實收股息', I(m.cashSum), '扣匯費、健保後'], ['累計利息', I(m.loanSum), ''],
     ['帳戶現值', I(m.value), '帳戶餘額 ＋ 市值'], ['借款餘額', I(m.loanBal), ''], ['扣除借款後淨值', I(m.equity), '帳戶現值 − 借款餘額'],
-    ['總損益（含股息）', I(m.total), ''], ['總報酬率', P(m.totalRet), '總損益 ÷ 投資總額']];
+    ['股票損益（未實現）', I(m.stockPL), '目前持有部位的市值 − 持有成本'], ['總損益（已實現＋股息）', I(m.total), '已實現損益 ＋ 累計股息（扣利息）'], ['總報酬率', P(m.totalRet), '總損益 ÷ 投資總額']];
   return [{ name: '總覽', cols: [18, 16, 36], rows: ov }, { name: '交易紀錄', cols: [11, 14, 9, 18, 16, 15, 9, 9, 13, 11, 12, 9, 16, 24], rows: tx },
     { name: '庫存損益', cols: [9, 18, 11, 13, 10, 9, 13, 13, 9, 11, 13, 11, 11], rows: hd }, { name: '股利', cols: [11, 9, 18, 10, 11, 11, 9, 11, 10, 24], rows: dv },
     { name: '實現損益', cols: [11, 9, 18, 10, 9, 18, 9, 9, 13, 12, 9], rows: rl }];
