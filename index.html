@@ -504,7 +504,7 @@ function compute(a, raw) { // raw：日股用日圓原值計算（只拿來顯�
   const realList = Object.values(realized);
   const real = realList.reduce((s, r) => s + r.pl, 0), realDiv = realList.reduce((s, r) => s + r.div, 0), realCost = realList.reduce((s, r) => s + r.cost, 0);
   const todayPL = holds.reduce((s, h) => s + h.today, 0);
-  // 定期定額／其他還款＝帳戶外的錢拿來還：不扣帳戶餘額，算進投資總額；股利還款（或沒標來源的舊紀錄）才從帳戶餘額扣
+  // 定期定額／其他還款＝帳戶外的錢拿來還：不扣帳戶餘額，算進投資總額；帳戶餘額還款（src=div，或沒標來源的舊紀錄）才從帳戶餘額扣
   const invest = inSum - outSum + repayExt;
   const balance = inSum - outSum - buySum + sellNet + cashSum - loanSum + borrowSum - (repaySum - repayExt), loanBal = borrowSum - repaySum;
   const sellCost = holds.reduce((s, h) => s + (isJP(h.code) || isFX(h.code) ? 0 : feeFor(a, h.mv) + Math.floor(h.mv * taxRate(h.code))), 0);
@@ -1232,7 +1232,7 @@ function pageLedger(a, m) {
     sum = L('借款餘額', money(bal), 'gold') + L('本月預估利息', money(mi), '', 'center') + L('累積利息', money(-accInt), '', 'right');
     const lnName = id => (LS.find(x => x.id === id) || {}).name || '借款';
     const recs = sortTx(a.txns.filter(t => (t.loan && ['lborrow', 'lrepay', 'loan'].includes(t.type)) || (LOAN_PLUS && t.type === 'cash' && t.iloan && t.interest > 0))).reverse();
-    const tg = { lborrow: '借入', lrepay: '還款', loan: '利息' }, SRC = { div: '股利', dca: '定期定額', other: '其他' };
+    const tg = { lborrow: '借入', lrepay: '還款', loan: '利息' }, SRC = { div: '帳戶餘額', dca: '定期定額', other: '其他' };
     const multi = id => T.filter(x => x.loanId === id && !x.merged).length > 1;
     body = (T.length ? `<div class="ln-track" data-n="${T.length}">${T.map(x => { const p = x.principal ? Math.min(1, x.repaid / x.principal) : 0; return `<button class="card pad rowbtn loan-card ln-slide ${x.paidOff ? 'off' : ''}" data-a="loanRepay" data-v="${esc(x.loanId)}" data-tr="${esc(x.id)}">
         <span class="lc1"><b>${esc(x.name)}${x.merged ? (x.n > 1 ? `<span class="small" style="font-weight:500">　共 ${x.n} 次借入</span>` : '') : multi(x.loanId) ? `<span class="small" style="font-weight:500">　第 ${x.no} 筆</span>` : ''}</b><span class="tag" style="background:var(--gold-soft);color:var(--gold)">${LOAN_KIND[x.kind] || '借款'}・${grp(x.rate, 2)}%${x.kind === 'credit' && x.years ? '・' + loanPer(x) + ' 期' : ''}</span></span>
@@ -1242,7 +1242,7 @@ function pageLedger(a, m) {
         ${x.N ? `<span class="lc1 small"><span class="num">第 ${Math.min(x.paidN, x.N)}／${x.N} 期・${x.paidOff ? '已還清' : '剩 ' + x.remN + ' 期'}</span><span class="num">預計 ${(+x.endYM.slice(0, 4) - 1911)}/${x.endYM.slice(5)} 還清</span></span>
         ${x.paidOff ? '' : `<span class="lc1 small"><span class="num">月付 ${money(x.pmt)}${Math.abs(x.pmt - x.pmt0) > 1 ? `（原 ${money(x.pmt0)}）` : ''}</span><span class="num">本金 ${money(x.sched[0] ? x.sched[0].prin : 0)}＋利息 ${money(x.sched[0] ? x.sched[0].int : 0)}</span></span>`}
         <span class="lc1 small"><span class="num">已付利息 ${money(x.paidInt || 0)}</span><span class="num">預估剩餘利息 ${money(x.remInt || 0)}</span></span>` : LOAN_PLUS && x.paidInt ? `<span class="lc1 small"><span class="num">已付利息 ${money(x.paidInt)}</span><span></span></span>` : ''}
-        ${x.byDiv || x.byDca || x.byOther ? `<span class="lc1 small"><span class="num">股利還 ${money(x.byDiv)}</span><span class="num">定期定額還 ${money(x.byDca)}</span>${x.byOther ? `<span class="num">其他還 ${money(x.byOther)}</span>` : ''}</span>` : ''}
+        ${x.byDiv || x.byDca || x.byOther ? `<span class="lc1 small"><span class="num">帳戶餘額還 ${money(x.byDiv)}</span><span class="num">定期定額還 ${money(x.byDca)}</span>${x.byOther ? `<span class="num">其他還 ${money(x.byOther)}</span>` : ''}</span>` : ''}
         <span class="lc1 small"><span class="num">${roc(x.date)} ${x.merged && x.n > 1 ? '首次' : ''}借入・${x.paidOff ? '已還清（' + x.days + ' 天）' : '已借 ' + x.days + ' 天'}</span><span style="color:var(--accent);font-weight:600">${x.paidOff ? '' : '點一下記還款 ›'}</span></span>
       </button>`; }).join('')}</div>${T.length > 1 ? `<div class="tgt-dots ln-dots" aria-hidden="true">${T.map((_, k) => `<span class="${k === (V.lnIdx || 0) % T.length ? 'on' : ''}"></span>`).join('')}</div>` : ''}` : `<div class="list"><div class="empty">還沒有借款紀錄</div></div>`) +
       (LOAN_PLUS ? T.filter(x => x.N && !x.paidOff && x.sched && x.sched.length).map(x => `<details class="card pad" style="margin-top:2px"><summary style="cursor:pointer;font-weight:600">${esc(x.name)}${multi(x.loanId) ? '　第 ' + x.no + ' 筆' : ''} 還款明細（剩 ${x.remN} 期）</summary>
@@ -1541,7 +1541,7 @@ const MANUAL = [
     ['外幣：存入', '外幣從外面進帳（例如領日幣薪水）時用。不扣台幣餘額，依入帳匯率換算算進投資總額，之後賣出就能算出真正的匯差。'],
     ['外幣：利息', '外幣定存利息，以零成本加進持有的外幣。'],
     ['黃金：買進／賣出', '「＋」→「黃金」記黃金存摺的買賣。公克數、單價、台幣金額填好任兩個，第三個會自動算出來；買進的單價預設台銀「本行賣出」價、賣出預設「本行買入」價，可改成實際成交價。買賣紀錄在「庫存損益」點黃金卡片查看與修改。'],
-    ['借款：借入／還本金／付利息', '借入會撥進帳戶餘額。還本金可以指定還哪一筆，並選這次用什麼還：股利（從帳戶餘額扣）、定期定額或其他（不扣帳戶餘額、算進投資總額）。'],
+    ['借款：借入／還本金／付利息', '借入會撥進帳戶餘額。還本金可以指定還哪一筆，並選這次用什麼還：帳戶餘額（從帳戶裡的錢扣，例如股利、賣股的錢，或借來再還別筆的錢）、定期定額或其他（帳戶外的錢，不扣帳戶餘額、算進投資總額）。'],
     ['借款：多次借入', '同一個借款帳戶借了好幾次：股票質押、其他借款預設合併累加成一張卡片，還款依先借先還分配；信用貸款每次借入各自一張（各有期數）。要分開顯示，可到「借款設定」選「每次借入分開」。'],
     ['信貸「本加息」', '信用貸款還款可選「本加息（月繳）」，填這個月繳的總額，App 自動拆成本金和利息兩筆。同一個月的利息就不要再填到股利的「利息」欄，不然會重複扣。']
   ]],
@@ -1788,7 +1788,7 @@ function renderSheetInner(only) {
       ${kind === 'credit' ? field('x-lyears', '期別（共幾期，月繳；算每月還款）', inp('x-lyears', 'lyears', f.lyears ?? (cur && cur.years ? loanPer(cur) : ''), 'class="num" type="text" inputmode="numeric" placeholder="84"')) : ''}` : ''}
       ${t === 'lrepay' && trs.length > 1 ? `<div class="loan-chips">${trs.map(x => `<button type="button" class="btn small ${x.id === sh.trId ? 'primary' : 'ghost'}" data-a="trPick" data-v="${esc(x.id)}">${roc(x.date)}・餘 ${money(x.bal, { show: true })}</button>`).join('')}</div>` : ''}
       ${isCredit ? `${segBar([['pi', '本加息（月繳）'], ['p', '只還本金']], sh.lmode || 'pi', 'lmode')}` : ''}
-      ${t === 'lrepay' ? `<p class="small" style="margin:0">這次用什麼還？</p>${segBar([['dca', '定期定額'], ['div', '股利'], ['other', '其他']], sh.lsrc || 'dca', 'lsrc')}` : ''}
+      ${t === 'lrepay' ? `<p class="small" style="margin:0">這次用什麼還？</p>${segBar([['dca', '定期定額'], ['div', '帳戶餘額'], ['other', '其他']], sh.lsrc || 'dca', 'lsrc')}` : ''}
       <div class="grid2">${field('x-lamt', t === 'lborrow' ? '借入金額' : pi ? '本月繳款（本金＋利息）' : t === 'lrepay' ? '還本金金額' : '利息金額', inp('x-lamt', 'lamt', f.lamt ?? (suggest || ''), 'class="bignum" type="text" inputmode="numeric" placeholder="0"'), 'focus')}${dateF()}</div>
       ${pi ? `<div class="grid2">${field('x-lpint', '其中利息（自動計算，可改）', inp('x-lpint', 'lpint', f.lpint ?? (piInt || ''), 'class="num" type="text" inputmode="numeric" placeholder="0"'))}<div class="field"><span class="k">其中本金</span><b class="num" data-live="lpprin" style="font-size:20px;display:block;padding-top:8px">$${grp(pPrin)}</b></div></div>
       <p class="small" style="margin:0">本加息會記成兩筆：還本金 ＋ 付利息（綁定這筆信貸）。<b>同一個月的利息就不要再填到股利的「利息」欄</b>，不然會重複扣。</p>` : ''}
@@ -2351,7 +2351,7 @@ function xlsxBlob(sheets) { // sheets: [{ name, cols:[寬度], rows:[[值或 {v,
   return new Blob([...parts, ...cen, end], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
 }
 const XT = { in: '存入', out: '出金', buy: '買進', sell: '賣出', cash: '現金股利', stock: '配股', fxbuy: '買外幣', fxsell: '賣外幣', fxin: '存外幣', fxint: '外幣利息', lborrow: '借入', lrepay: '還款（本金）', loan: '付利息' };
-const XSRC = { div: '股利', dca: '定期定額', other: '其他' };
+const XSRC = { div: '帳戶餘額', dca: '定期定額', other: '其他' };
 function xlsxSheets(a) {
   const m = compute(a), I = v => ({ v: Math.round(v || 0), s: 2 }), F = v => (v == null ? '' : { v: +v, s: 3 }), P = v => ({ v: +(v || 0), s: 4 });
   const nm = c => c ? (FX_CURS[c] ? FX_CURS[c][0] : stockName(c) || '') : '';
