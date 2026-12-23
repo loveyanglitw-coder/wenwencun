@@ -956,7 +956,8 @@ function stockView(m) {
   const F = m.holds.filter(h => isFX(h.code)), R = m.realList.filter(r => isFX(r.code));
   const mv = m.mv - F.reduce((s, h) => s + h.mv, 0), cost = m.cost - F.reduce((s, h) => s + h.cost, 0), unreal = m.unreal - F.reduce((s, h) => s + h.pl, 0);
   const real = m.real - R.reduce((s, r) => s + r.pl, 0), realCost = m.realCost - R.reduce((s, r) => s + r.cost, 0), todayPL = m.todayPL - F.reduce((s, h) => s + (h.today || 0), 0);
-  return { mv, cost, unreal, unrealRet: cost ? unreal / cost : 0, real, realRet: realCost ? real / realCost : 0, todayPL };
+  const realD = real + m.realDiv - R.reduce((s, r) => s + (r.div || 0), 0); // 含股利：價差＋賣掉的股票持有期間領的股利（跟「實現損益」頁的含股利模式同算法）
+  return { mv, cost, unreal, unrealRet: cost ? unreal / cost : 0, real, realRet: realCost ? real / realCost : 0, realD, realDRet: realCost ? realD / realCost : 0, todayPL };
 }
 // 總覽黑欄「外幣」：各幣別持有、匯率、台幣現值與匯差損益
 /* ---------- 大盤比較：追蹤股票自掛牌日起的漲幅 vs 同期加權指數 ---------- */
@@ -1070,6 +1071,7 @@ ${V.heroView === 'gold' ? heroGold(a, m) : V.heroView === 'mkt' ? heroMkt() : V.
       <div class="hrow"><span>總成本</span><span class="num">${money(ms.cost)}</span></div>
       <div class="hrow"><span>未實現損益</span><span style="display:flex;gap:8px;align-items:center"><span class="pill ${cls(ms.unreal)}">${arrow(ms.unreal)}${pct(ms.unrealRet)}</span><span class="num ${ms.unreal > 0 ? 'upc' : ms.unreal < 0 ? 'downc' : ''}">${money(ms.unreal, { plus: true })}</span></span></div>
       <div class="hrow"><span>已實現損益</span><span style="display:flex;gap:8px;align-items:center"><span class="pill ${cls(ms.real)}">${arrow(ms.real)}${pct(ms.realRet)}</span><span class="num ${ms.real > 0 ? 'upc' : ms.real < 0 ? 'downc' : ''}">${money(ms.real, { plus: true })}</span></span></div>
+      <div class="hrow"><span>已實現損益（含股利）</span><span style="display:flex;gap:8px;align-items:center"><span class="pill ${cls(ms.realD)}">${arrow(ms.realD)}${pct(ms.realDRet)}</span><span class="num ${ms.realD > 0 ? 'upc' : ms.realD < 0 ? 'downc' : ''}">${money(ms.realD, { plus: true })}</span></span></div>
       <div class="hrow"><span>本月可領</span><span class="num goldc">${money(m.thisM)}</span></div>
       <div class="hrow"><span>下月可領</span><span class="num goldc">${money(m.nextM)}</span></div>
     </div>
@@ -1526,7 +1528,7 @@ const MANUAL = [
   ]],
   ['總覽黑欄怎麼看', [
     ['帳戶資金', '帳戶現值＝帳戶餘額＋股票與外幣市值。投資總額＝存入－出金（＋用定期定額或其他來源還的借款、外幣存入）。帳戶餘額＝存入－出金－買進花費＋賣出淨收入＋現金股利－利息＋借入－從帳戶扣的還款。股票損益＝只算未實現（目前持有部位的市值－持有成本，含外幣與黃金）；總損益＝已實現損益＋累計股息（扣利息）。兩者的報酬率都是除以投資總額，年化從第一筆存入起算。'],
-    ['股票', '只算股票：總價值（市值）、總成本、未實現／已實現損益、本月與下月可領股息。外幣不算在這裡。'],
+    ['股票', '只算股票：總價值（市值）、總成本、未實現／已實現損益、已實現損益（含股利）、本月與下月可領股息。已實現損益（含股利）＝賣出的價差＋賣掉的股票在持有期間領到的股利（跟「實現損益」頁的「含股利」相同），百分比都是除以賣出部位的成本。外幣不算在這裡。'],
     ['外幣', '每個幣別的持有金額、今日匯率、台幣市值和匯差損益。'],
     ['黃金', '黃金存摺的持有公克數、平均成本、台銀牌價、市值和損益。市值用台銀黃金存摺「本行買入」價（賣回給銀行的價格）估算，平日跟著股價一起更新。台銀網站擋住自動抓取時，改用櫃買中心黃金現貨「臺銀金」（台銀報價）換算每公克的買價當參考，畫面會標明「櫃買臺銀金」，和台銀牌價通常只差幾十元。'],
     ['大盤', '在「設定」→「大盤比較・追蹤股票」輸入代號或名稱（會跳出建議，點一下就加入）後，這裡每檔股票一張卡片，左右滑切換（下方圓點是第幾檔），列出從掛牌日到最新交易日的漲跌幅、同期加權指數的漲跌幅與點數、兩者差幾個百分點，以及「跟大盤同漲跌應為多少元」「照股價漲跌幅換算大盤應為幾點」。以掛牌日收盤為起點（00403A、00400A 用掛牌淨值），股價不含配息。剛加入的股票，要等下一次自動更新（平日 14:40～21:10）查好掛牌資料後才會出現。'],
