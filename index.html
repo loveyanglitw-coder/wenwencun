@@ -1730,9 +1730,9 @@ function renderSheetInner(only) {
       ${dateF('除權息日期')}
       <div class="grid2">
         ${field('x-held', `除權息前庫存（股）<span data-live="tag-held" style="color:var(--accent);font-size:11px">${f.held != null && f.held !== '' ? '' : '　自動帶入'}</span>`, inp('x-held', 'held', f.held ?? d.curHeld, 'class="num" type="text" inputmode="numeric"'))}
-        ${field('x-per', d.jp ? '每股現金股利（日圓）' : '每股現金股利（元）', inp('x-per', 'per', f.per, 'class="num" type="text" step="0.0001" inputmode="decimal" placeholder="0"'))}
-        ${field('x-pst', '每股股票股利（元）', inp('x-pst', 'perStock', f.perStock, 'class="num" type="text" step="0.0001" inputmode="decimal" placeholder="0"'))}
         ${d.jp ? field('x-fx', '入帳匯率（1 日圓＝台幣）', inp('x-fx', 'fx', f.fx ?? jpyRate(), 'class="num" type="text" inputmode="decimal"')) : field('x-int', '利息（手動填入）' + (() => { const ym = (sh.date || todayISO()).slice(0, 7), li = a.txns.filter(x => x.type === 'loan' && x.date.slice(0, 7) === ym && x.id !== sh.editId).reduce((s2, x) => s2 + x.amount, 0); return li ? `<span style="color:#c0392b;font-size:11px">　本月借款頁已記利息 $${grp(li)}，不用再填</span>` : ''; })(), inp('x-int', 'interest', f.interest, 'class="num" type="text" inputmode="numeric" placeholder="0"'))}
+        ${field('x-pst', '每股股票股利（元）', inp('x-pst', 'perStock', f.perStock, 'class="num" type="text" step="0.0001" inputmode="decimal" placeholder="0"'))}
+        ${field('x-per', d.jp ? '每股現金股利（日圓）' : '每股現金股利（元）', inp('x-per', 'per', f.per, 'class="num" type="text" step="0.0001" inputmode="decimal" placeholder="0"'))}
         ${field('x-cash', '配發現金' + autoTag(sh.cashTouched, 'cash'), inp('x-cash', 'cash', d.cash || '', 'class="bignum" type="text" inputmode="numeric" placeholder="0"'), 'focus')}
         ${field('x-ssh', '配發股數' + autoTag(sh.sshTouched, 'ssh'), inp('x-ssh', 'stockSh', d.stockSh || '', 'class="bignum" type="text" inputmode="numeric" placeholder="0"'))}
         ${field('x-other', (d.jp ? '其他費用（券商手續費等，日圓）' : '其他費用（匯費、補充保費）') + autoTag(sh.otherTouched, 'other'), inp('x-other', 'other', d.other || '', 'class="num" type="text" inputmode="numeric" placeholder="0"'))}
