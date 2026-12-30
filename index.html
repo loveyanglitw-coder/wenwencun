@@ -1473,10 +1473,10 @@ function evList(list, TY) {
 
 /* ---------- 帳戶與設定 ---------- */
 function pageAccounts(a0, m0) {
-  const accRows = S.accounts.map(a => {
+  const accRows = S.accounts.map((a, idx) => {
     const open = V.openAcc === a.id, m = open ? compute(a) : null, cur = a.id === S.cur;
     return `<div class="card" style="border:1.5px solid ${cur ? 'var(--accent)' : 'transparent'};overflow:hidden">
-      <button class="row rowbtn" data-a="openAcc" data-v="${a.id}" aria-expanded="${open}"><span class="av" style="width:36px;height:36px;font-size:14px;${cur ? '' : 'background:var(--accent-soft);color:var(--accent)'}">${esc(a.name.slice(0, 1))}</span><div class="main"><span class="t" style="font-weight:700">${esc(a.name)}</span><span class="st">${cur ? '目前使用中・' : ''}${a.txns.length} 筆紀錄</span></div><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="${open ? 'M6 15l6-6 6 6' : 'M6 9l6 6 6-6'}"/></svg></button>
+      <div style="display:flex;align-items:stretch"><button class="row rowbtn" style="flex:1;min-width:0" data-a="openAcc" data-v="${a.id}" aria-expanded="${open}"><span class="av" style="width:36px;height:36px;font-size:14px;${cur ? '' : 'background:var(--accent-soft);color:var(--accent)'}">${esc(a.name.slice(0, 1))}</span><div class="main"><span class="t" style="font-weight:700">${esc(a.name)}</span><span class="st">${cur ? '目前使用中・' : ''}${a.txns.length} 筆紀錄</span></div><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="${open ? 'M6 15l6-6 6 6' : 'M6 9l6 6 6-6'}"/></svg></button>${S.accounts.length > 1 ? `<div class="acc-ord" style="display:flex;flex-direction:column;justify-content:center;gap:2px;padding:0 8px 0 0"><button class="btn small ghost" style="padding:2px 10px;min-height:0" data-a="accMove" data-v="${a.id}:-1" aria-label="${esc(a.name)} 往上移" ${idx === 0 ? 'disabled' : ''}>▲</button><button class="btn small ghost" style="padding:2px 10px;min-height:0" data-a="accMove" data-v="${a.id}:1" aria-label="${esc(a.name)} 往下移" ${idx === S.accounts.length - 1 ? 'disabled' : ''}>▼</button></div>` : ''}</div>
       ${open ? `<div style="padding:12px 16px 14px;border-top:1px solid var(--line2);display:flex;flex-direction:column;gap:12px">
         <div class="grid2">
           ${kv('投資總額', money(m.invest))}${kv('帳戶餘額', money(m.balance) + (m.invest ? `<span class="small">（${pct(m.balance / m.invest, 2, false)}）</span>` : ''))}
@@ -1496,7 +1496,7 @@ function pageAccounts(a0, m0) {
   }).join('');
   const sw = (f, on, label, sub) => `<div class="row"><div class="main"><span style="font-size:15px">${label}</span>${sub ? `<span class="st">${sub}</span>` : ''}</div><button class="switch" role="switch" aria-checked="${!!on}" aria-label="${label}" data-a="toggle" data-v="${f}"></button></div>`;
   return `<div class="top">${backBtn('返回')}<h1>帳戶與設定</h1></div>
-    <p class="small" style="margin:0 4px">每個帳戶分開計算。點帳戶展開明細與設定，點「設為目前」切換整個 App 顯示的帳戶。</p>
+    <p class="small" style="margin:0 4px">每個帳戶分開計算。點帳戶展開明細與設定，點「設為目前」切換整個 App 顯示的帳戶。右邊的 ▲▼ 可以調整帳戶順序。</p>
     <div style="display:flex;flex-direction:column;gap:8px">${accRows}</div>
     <div style="display:flex;gap:8px"><div class="field" style="flex:1"><label for="newAcc">新帳戶名稱</label><input id="newAcc" maxlength="20" placeholder="例：黃爸爸、馬爹爹"></div><button class="btn primary" data-a="addAcc" style="align-self:stretch;height:auto">新增帳戶</button></div>
     ${sharedListCard()}
@@ -1522,7 +1522,7 @@ function pageAccounts(a0, m0) {
 /* ---------- 使用手冊 ---------- */
 const MANUAL = [
   ['快速開始', [
-    ['建立帳戶', '到「帳戶與設定」輸入名稱按「新增帳戶」。每個帳戶分開計算，例如自己、家人、小孩各一個。點帳戶的「設為目前」，整個 App 就會切換成那個帳戶。'],
+    ['建立帳戶', '到「帳戶與設定」輸入名稱按「新增帳戶」。每個帳戶分開計算，例如自己、家人、小孩各一個。點帳戶的「設為目前」，整個 App 就會切換成那個帳戶。帳戶右邊的 ▲▼ 可以調整順序，切換帳戶的選單也會照這個順序排列。'],
     ['記第一筆', '按下方中間的「＋」。上排選類別（資金、股票交易、股利、外幣、借款），第二排選動作，填好按「完成」。'],
     ['建議順序', '先記「資金 → 存入」放進證券戶的錢，再記買進。這樣「帳戶餘額」才會正確，不會變負數。']
   ]],
@@ -2010,6 +2010,12 @@ document.addEventListener('click', e => {
     case 'pickAcc': V.accMenu = false; if (S.cur !== v) { S.cur = v; persist(); } break;
     case 'setCur': S.cur = v; persist(); toast('已切換到「' + acc().name + '」'); break;
     case 'tabAcc': S.cur = v; V.page = null; V.tab = 'ledger'; persist(); break;
+    case 'accMove': { // 帳戶順序上移／下移：切換帳戶選單、記帳的帳戶選單都照這個順序
+      const [id, d] = v.split(':'), i = S.accounts.findIndex(x => x.id === id), j = i + Number(d);
+      if (mode === 'demo') { toast('範例資料不能調整，開始記帳後才能編輯'); break; }
+      if (i < 0 || j < 0 || j >= S.accounts.length) break;
+      const t = S.accounts[i]; S.accounts[i] = S.accounts[j]; S.accounts[j] = t; persist(); break;
+    }
     case 'addAcc': {
       const inp = $('#newAcc'), name = (inp.value || '').trim();
       if (!name) { toast('請輸入帳戶名稱'); inp.focus(); return; }
