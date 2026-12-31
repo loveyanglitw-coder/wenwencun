@@ -1004,7 +1004,7 @@ function heroMkt() {
 }
 function heroGold(a, m) {
   const h = m.holds.find(x => x.code === 'GOLD'), R = m.realList.filter(r => r.code === 'GOLD'), g = MARKET && MARKET.gold;
-  const real = R.reduce((s2, r) => s2 + r.pl, 0), price = goldPrice();
+  const real = R.reduce((s2, r) => s2 + r.pl, 0), realCost = R.reduce((s2, r) => s2 + r.cost, 0), price = goldPrice();
   const quote = g && g.buy ? goldQuoteTxt(g) : '黃金牌價尚未更新，暫用最後一筆成交價';
   if (!h && !R.length) return `    <div><div class="lbl">黃金存摺市值</div><div class="big">${money(0)}</div><div class="lbl" style="font-size:12px">這個帳戶還沒有黃金。按下方「＋」→「黃金」記一筆買進。<br>${esc(quote)}</div></div>`;
   const today = h ? h.today || 0 : 0;
@@ -1014,11 +1014,15 @@ function heroGold(a, m) {
       <div class="hrow"><span>平均成本（每公克）</span><span class="num">${h && h.shares ? grp(h.cost / h.shares, 0) : '—'}</span></div>
       <div class="hrow"><span>持有成本</span><span class="num">${money(h ? h.cost : 0)}</span></div>
       <div class="hrow"><span>未實現損益</span><span style="display:flex;gap:8px;align-items:center">${h ? `<span class="pill ${cls(h.pl)}">${arrow(h.pl)}${pct(h.ret)}</span><span class="num ${h.pl > 0 ? 'upc' : h.pl < 0 ? 'downc' : ''}">${money(h.pl, { plus: true })}</span>` : '—'}</span></div>
-      ${R.length ? `<div class="hrow"><span>已實現損益</span><span class="num ${real > 0 ? 'upc' : real < 0 ? 'downc' : ''}">${money(real, { plus: true })}</span></div>` : ''}
+      ${R.length ? `<div class="hrow"><span>已實現損益</span><span style="display:flex;gap:8px;align-items:center"><span class="pill ${cls(real)}">${arrow(real)}${pct(realCost ? real / realCost : 0)}</span><span class="num ${real > 0 ? 'upc' : real < 0 ? 'downc' : ''}">${money(real, { plus: true })}</span></span></div>` : ''}
     </div>`;
 }
 function heroFx(a, m) {
-  const F = m.holds.filter(h => isCur(h.code));
+  const F = m.holds.filter(h => isCur(h.code)), RF = m.realList.filter(r => isCur(r.code));
+  const fReal = RF.reduce((s, r) => s + r.pl, 0), fRealCost = RF.reduce((s, r) => s + r.cost, 0);
+  const realRow = RF.length ? `<div class="hrow"><span>已實現損益</span><span style="display:flex;gap:8px;align-items:center"><span class="pill ${cls(fReal)}">${arrow(fReal)}${pct(fRealCost ? fReal / fRealCost : 0)}</span><span class="num ${fReal > 0 ? 'upc' : fReal < 0 ? 'downc' : ''}">${money(fReal, { plus: true })}</span></span></div>` : '';
+  if (!F.length && RF.length) return `    <div><div class="lbl">外幣台幣現值</div><div class="big">${money(0)}</div><div class="lbl" style="font-size:12px">目前沒有持有外幣</div></div>
+    <div style="display:flex;flex-direction:column;gap:8px">${realRow}</div>`;
   if (!F.length) return `    <div><div class="lbl">外幣台幣現值</div><div class="big">${money(0)}</div><div class="lbl" style="font-size:12px">這個帳戶還沒有外幣。按下方「＋」→「外幣」記一筆換匯。</div></div>`;
   const mv = F.reduce((s, h) => s + h.mv, 0), cost = F.reduce((s, h) => s + h.cost, 0), pl = F.reduce((s, h) => s + h.pl, 0), today = F.reduce((s, h) => s + (h.today || 0), 0);
   return `    <div><div class="lbl">外幣台幣現值</div><div class="big">${money(mv)}</div><div class="lbl" style="font-size:12px">${esc((MARKET && MARKET.fx && MARKET.fx.src) || '今日匯率')}${today ? `・今日 <span class="${today > 0 ? 'upc' : 'downc'} num">${arrow(today)}${money(today, { plus: true })}</span>` : ''}</div></div>
@@ -1026,6 +1030,7 @@ function heroFx(a, m) {
       ${F.map(h => `<div class="hrow"><span>${esc(FX_CURS[h.code][0])} <span class="num">${fxAmt(h.code, h.shares)}</span><span style="font-size:11px;opacity:.7">　匯率 ${fxRateTxt(h.code, h.price)}</span></span><span style="text-align:right"><span class="num">${money(h.mv)}</span><br><span class="num ${h.pl > 0 ? 'upc' : h.pl < 0 ? 'downc' : ''}" style="font-size:12px">${arrow(h.pl)}${money(h.pl, { plus: true })}（${pct(h.ret)}）</span></span></div>`).join('')}
       <div class="hrow"><span>換匯成本（台幣）</span><span class="num">${money(cost)}</span></div>
       <div class="hrow"><span>匯差損益</span><span style="display:flex;gap:8px;align-items:center"><span class="pill ${cls(pl)}">${arrow(pl)}${pct(cost ? pl / cost : 0)}</span><span class="num ${pl > 0 ? 'upc' : pl < 0 ? 'downc' : ''}">${money(pl, { plus: true })}</span></span></div>
+      ${realRow}
     </div>`;
 }
 function heroLoan(a, m) {
@@ -1195,8 +1200,10 @@ function pageLedger(a, m) {
   const L = (k, v, c, al) => `<div class="kv" style="text-align:${al || 'left'};align-items:${al === 'right' ? 'flex-end' : al === 'center' ? 'center' : 'flex-start'}"><span class="k">${k}</span><span class="v ${c || ''}" style="font-size:16px">${v}</span></div>`;
   let sum = '', body = '';
   // 庫存損益／實現損益：股票與外幣（含黃金）分開看，帳戶有外幣時才出現切換
-  const hasFx = m.holds.some(h => isFX(h.code)) || m.realList.some(r => isFX(r.code)), kind = hasFx && V.plKind === 'fx' ? 'fx' : 'stock';
-  const kindBar = hasFx && (V.ledger === 'hold' || V.ledger === 'real') ? `<div class="seg kind-seg" role="group" aria-label="股票或外幣"><button data-a="plKind" data-v="stock" aria-pressed="${kind === 'stock'}">股票</button><button data-a="plKind" data-v="fx" aria-pressed="${kind === 'fx'}">外幣・黃金</button></div>` : '';
+  // 庫存損益／實現損益：股票、外幣、黃金分開看；帳戶有外幣或黃金時才出現切換
+  const KIND = { stock: c => !isFX(c), fx: c => isCur(c), gold: c => isGold(c) }, has = k => m.holds.some(h => KIND[k](h.code)) || m.realList.some(r => KIND[k](r.code));
+  const kinds = ['stock'].concat(has('fx') ? ['fx'] : [], has('gold') ? ['gold'] : []), kind = kinds.includes(V.plKind) ? V.plKind : 'stock', inKind = c => KIND[kind](c);
+  const kindBar = kinds.length > 1 && (V.ledger === 'hold' || V.ledger === 'real') ? `<div class="seg kind-seg" role="group" aria-label="股票、外幣或黃金" style="grid-template-columns:repeat(${kinds.length},1fr)">${kinds.map(k => `<button data-a="plKind" data-v="${k}" aria-pressed="${kind === k}">${({ stock: '股票', fx: '外幣', gold: '黃金' })[k]}</button>`).join('')}</div>` : '';
   if (V.ledger === 'cash') {
     sum = L('累計存入', money(m.inSum)) + L('投資總額', money(m.invest), '', 'center') + L('出金', money(m.outSum), '', 'right');
     const list = sortTx(a.txns.filter(t => ['in', 'out', 'lborrow', 'lrepay'].includes(t.type))).reverse(); // 外幣的買賣、存入、利息在外幣明細頁看，這裡不列
@@ -1207,20 +1214,20 @@ function pageLedger(a, m) {
     const amt = t => t.type === 'in' || t.type === 'lborrow' ? '+' + money(t.amount) : t.type === 'out' || t.type === 'lrepay' ? '−' + money(t.amount) : t.type === 'fxbuy' ? '−' + money(Math.round(t.qty * t.rate + (t.fee || 0))) : t.type === 'fxsell' ? '+' + money(Math.round(t.qty * t.rate - (t.fee || 0))) : '+' + fxAmt(t.cur, t.qty);
     body = list.length ? `<div class="list">${list.map(t => `<div class="row tap" data-a="editTx" data-v="${t.id}" role="button" tabindex="0" aria-label="修改這筆"><span class="tag" style="${lab[t.type][1]};white-space:nowrap">${lab[t.type][0]}</span><div class="main"><span class="t">${esc(t.memo || ({ in: '現金存入', out: '出金' })[t.type] || (t.loan ? lnName(t) : fxLine(t)))}</span><span class="st num">${roc(t.date)}${t.cur ? '・' + (t.memo ? fxLine(t) + '・' : '') + fxSub(t) : ''}</span></div><span class="num" style="font-weight:600">${amt(t)}</span>${delBtn(t.id)}</div>`).join('')}</div>` : `<div class="list"><div class="empty">還沒有存入或出金紀錄</div></div>`;
   } else if (V.ledger === 'hold') {
-    const fxv = kind === 'fx', H = m.holds.filter(h => isFX(h.code) === fxv);
+    const fxv = kind !== 'stock', H = m.holds.filter(h => inKind(h.code)), nm = kind === 'gold' ? '黃金' : '外幣';
     const cost = H.reduce((s, h) => s + h.cost, 0), mv = H.reduce((s, h) => s + h.mv, 0), unreal = H.reduce((s, h) => s + h.pl, 0), divHeld = H.reduce((s, h) => s + (h.divRecv || 0), 0), today = H.reduce((s, h) => s + (h.today || 0), 0);
     const dm = !fxv && S.settings.plMode === 'div', u = dm ? unreal + divHeld : unreal, tRet = mv - today ? today / (mv - today) : 0;
-    sum = (dm ? L('扣息後成本', money(cost - divHeld)) : L(fxv ? '外幣成本' : '持有成本', money(cost))) + L(dm ? '損益（含配息）' : fxv ? '外幣損益' : '庫存損益', money(u, { plus: true }), cls(u), 'center') + L('報酬率', arrow(u) + pct(cost ? u / cost : 0), cls(u), 'right');
-    body = (fxv ? '' : `<div class="seg pl-seg" role="group" aria-label="損益計算方式"><button data-a="plMode" data-v="raw" aria-pressed="${!dm}">未扣配息</button><button data-a="plMode" data-v="div" aria-pressed="${dm}">扣除已領配息</button></div>`) + (today ? `<div class="small" style="padding:0 4px">今日損益 <b class="num ${cls(today)}">${arrow(today)}${money(today, { plus: true })}（${pct(tRet)}）</b></div>` : '') + (H.length ? holdList(H, m) : `<div class="list"><div class="empty">${fxv ? '目前沒有持有外幣或黃金' : '還沒有持股。按下方「＋」記第一筆買進。'}</div></div>`);
+    sum = (dm ? L('扣息後成本', money(cost - divHeld)) : L(fxv ? nm + '成本' : '持有成本', money(cost))) + L(dm ? '損益（含配息）' : fxv ? nm + '損益' : '庫存損益', money(u, { plus: true }), cls(u), 'center') + L('報酬率', arrow(u) + pct(cost ? u / cost : 0), cls(u), 'right');
+    body = (fxv ? '' : `<div class="seg pl-seg" role="group" aria-label="損益計算方式"><button data-a="plMode" data-v="raw" aria-pressed="${!dm}">未扣配息</button><button data-a="plMode" data-v="div" aria-pressed="${dm}">扣除已領配息</button></div>`) + (today ? `<div class="small" style="padding:0 4px">今日損益 <b class="num ${cls(today)}">${arrow(today)}${money(today, { plus: true })}（${pct(tRet)}）</b></div>` : '') + (H.length ? holdList(H, m) : `<div class="list"><div class="empty">${fxv ? '目前沒有持有' + nm : '還沒有持股。按下方「＋」記第一筆買進。'}</div></div>`);
   } else if (V.ledger === 'real') {
-    const fxv = kind === 'fx', RL = m.realList.filter(r => isFX(r.code) === fxv), rReal = RL.reduce((s, r) => s + r.pl, 0), rCost = RL.reduce((s, r) => s + r.cost, 0), rDiv = RL.reduce((s, r) => s + (r.div || 0), 0);
+    const fxv = kind !== 'stock', nm = kind === 'gold' ? '黃金' : '外幣', RL = m.realList.filter(r => inKind(r.code)), rReal = RL.reduce((s, r) => s + r.pl, 0), rCost = RL.reduce((s, r) => s + r.cost, 0), rDiv = RL.reduce((s, r) => s + (r.div || 0), 0);
     const dm = !fxv && S.settings.realMode === 'div', rv = r => r.pl + (dm ? r.div : 0), tot = rReal + (dm ? rDiv : 0);
     sum = L('投資成本', money(rCost)) + L(fxv ? '實收' : dm ? '實收（含股利）' : '實收（未含股利）', money(tot, { plus: true }), cls(tot), 'center') + L('報酬率', arrow(tot) + pct(rCost ? tot / rCost : 0), cls(tot), 'right');
     body = (fxv ? '' : `<div class="seg pl-seg" role="group" aria-label="實現損益計算方式"><button data-a="realMode" data-v="raw" aria-pressed="${!dm}">未含股利</button><button data-a="realMode" data-v="div" aria-pressed="${dm}">含股利</button></div>`) + (dm && rDiv ? `<div class="small" style="padding:0 4px">價差 ${money(rReal, { plus: true })} ＋ 持有期間股利 ${money(rDiv)}</div>` : '') +
       (RL.length ? `<div class="hold-list">${RL.slice().sort((x, y) => (y.last || '').localeCompare(x.last || '')).map(r => { const v = rv(r); return `
     <button class="hold-card rowbtn ${v > 0 ? 'up' : v < 0 ? 'down' : ''}" data-a="${isFX(r.code) ? 'fxpage' : 'stock'}" data-v="${esc(r.code)}">
       <span class="hold-head">
-        <span class="hold-title"><span class="hold-code num">${esc(r.code)}</span><span class="hold-name" style="flex:0 1 auto">${esc(stockName(r.code))}</span>${jpTag(r.code)}${isFX(r.code) ? '<span class="tag fx-tag">外幣</span>' : ''}</span>
+        <span class="hold-title"><span class="hold-code num">${esc(r.code)}</span><span class="hold-name" style="flex:0 1 auto">${esc(stockName(r.code))}</span>${jpTag(r.code)}${isFX(r.code) ? `<span class="tag fx-tag">${isGold(r.code) ? '黃金' : '外幣'}</span>` : ''}</span>
         <span class="hold-price"><span class="s">賣出日</span><b class="num" style="font-size:14px">${roc(r.last)}</b><span class="s num">${isFX(r.code) ? `${isGold(r.code) ? '賣出單價' : '賣出匯率'} ${fxRateTxt(r.code, r.sellAmt / r.qty)}／成本 ${fxRateTxt(r.code, r.cost / r.qty)}` : `${isJP(r.code) ? '台幣計' : ''}現賣均 ${grp(r.sellAmt / r.qty, 2)}／成本均 ${grp(r.cost / r.qty, 2)}`}</span></span>
       </span>
       <span class="hold-body">
@@ -1228,7 +1235,7 @@ function pageLedger(a, m) {
         <span class="kv" style="align-items:center;text-align:center"><span class="k">${dm ? '實收（含股利）' : '實收'}</span><span class="num ${cls(v)}" style="font-weight:700;font-size:16px">${money(v, { plus: true })}</span><span class="s num">${dm && r.div ? '股利 ' + money(r.div) : '費稅 ' + money(r.fee + r.tax)}</span></span>
         <span class="kv" style="align-items:flex-end;text-align:right"><span class="k">報酬率</span><span class="num ${cls(v)}" style="font-weight:700;font-size:16px">${arrow(v)}${pct(r.cost ? v / r.cost : 0)}</span><span class="s num">${dm && r.div ? '費稅 ' + money(r.fee + r.tax) : '&nbsp;'}</span></span>
       </span>
-    </button>`; }).join('')}</div>` : `<div class="list"><div class="empty">${fxv ? '還沒有賣出外幣或黃金的紀錄' : '還沒有賣出紀錄'}</div></div>`);
+    </button>`; }).join('')}</div>` : `<div class="list"><div class="empty">${fxv ? '還沒有賣出' + nm + '的紀錄' : '還沒有賣出紀錄'}</div></div>`);
   } else if (V.ledger === 'loan' && LOAN_ON) {
     const LS = loanStats(a), T0 = loanTranches(a), T = [];
     for (const x of T0) { // 合併顯示的借款：同一個借款的每次借入加總成一張卡片
