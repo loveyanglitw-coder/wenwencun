@@ -78,6 +78,7 @@ a{color:var(--accent)}
 .pill.up{background:rgba(255,107,97,.18);color:#FF8A80}.pill.down{background:rgba(65,196,124,.18);color:#6BD894}
 .hero .upc{color:#FF8A80}.hero .downc{color:#6BD894}.hero .goldc{color:#F2C46B}
 .tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.mini-tiles .tile{padding:9px 10px}.mini-tiles .small{font-size:11px;white-space:nowrap}
 .tile{background:var(--card);color:var(--ink);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:2px;border:1px solid var(--tile-line);text-align:left}
 .tile .v{font:700 22px var(--f-num)}
 .grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 12px}
@@ -184,6 +185,7 @@ nav.tabs .plus{justify-self:center;width:52px;height:52px;border-radius:18px;bac
 .loan-row{display:flex;flex-direction:column;gap:2px;width:100%;text-align:left;background:rgba(255,255,255,.07);border:0;border-radius:14px;padding:10px 12px;color:inherit;font:inherit;cursor:pointer}.loan-row .lr1{display:flex;justify-content:space-between;align-items:baseline;gap:8px}.loan-row .s{font-size:12px;opacity:.7}.loan-row .ltag{font-size:11px;padding:1px 7px;border-radius:999px;background:rgba(243,200,106,.18);color:#f3c86a;font-weight:600;margin-left:6px}.loan-row .lbar{height:6px;border-radius:3px;background:rgba(255,255,255,.12);overflow:hidden;margin:6px 0 2px}.loan-row .lbar i{display:block;height:100%;background:#f3c86a}.loan-chips{display:flex;flex-wrap:wrap;gap:6px}
 .loan-list{display:flex;flex-direction:column;gap:10px}.loan-card{display:flex;flex-direction:column;gap:8px;text-align:left;width:100%;background:var(--card);border-radius:18px}.loan-card .lc1{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}.loan-card .lc3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.loan-card .lc3>span{display:flex;flex-direction:column}
 .ln-track{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:12px;scrollbar-width:none;-webkit-overflow-scrolling:touch}.ln-track::-webkit-scrollbar{display:none}.ln-slide{flex:0 0 100%;scroll-snap-align:start}.ln-slide.off{opacity:.6}.ln-dots{margin-top:-4px}
+.sk-track{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:12px;scrollbar-width:none;-webkit-overflow-scrolling:touch}.sk-track::-webkit-scrollbar{display:none}.sk-slide{flex:0 0 100%;min-width:0;scroll-snap-align:start;display:flex;flex-direction:column;gap:12px}.sk-dots{margin-top:-4px}.sk-tabs{display:flex;gap:14px;font-size:13px;opacity:.55;margin-bottom:-4px}.sk-tabs span.on{opacity:1;font-weight:700;border-bottom:2px solid currentColor;padding-bottom:2px}
 .mk-track{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:12px;scrollbar-width:none;-webkit-overflow-scrolling:touch}.mk-track::-webkit-scrollbar{display:none}.mk-slide{flex:0 0 100%;min-width:0;scroll-snap-align:start}.mk-dots{margin-top:-4px}.mk-slide .hrow{font-size:13px;gap:6px}.mk-slide .hrow>span:first-child{white-space:nowrap}.mk-slide .hrow>span:last-child{text-align:right}.mk-dots span{background:rgba(255,255,255,.25)}.mk-dots span.on{background:#fff}
 </style>
 </head>
@@ -518,8 +520,8 @@ function compute(a, raw) { // raw：日股用日圓原值計算（只拿來顯�
   const fxUnreal = holds.reduce((s, h) => s + (isFX(h.code) ? h.pl : 0), 0), fxCost = holds.reduce((s, h) => s + (isFX(h.code) ? h.cost : 0), 0), fxReal = realList.reduce((s, r) => s + (isFX(r.code) ? r.pl : 0), 0);
   const hasFx = holds.some(h => isFX(h.code)) || realList.some(r => isFX(r.code));
   const sumBy = (L, f, k) => L.reduce((s, x) => s + (f(x.code) ? x[k] : 0), 0), hasBy = f => holds.some(h => f(h.code)) || realList.some(r => f(r.code));
-  const curUnreal = sumBy(holds, isCur, 'pl'), curReal = sumBy(realList, isCur, 'pl'), goldUnreal = sumBy(holds, isGold, 'pl'), goldReal = sumBy(realList, isGold, 'pl');
-  const stockPL = unreal - fxUnreal, netDiv = cashSum - loanSum, total = real - fxReal + netDiv; // 股票損益＝只算股票未實現；總損益＝股票已實現＋股息（扣利息）
+  const curUnreal = sumBy(holds, isCur, 'pl'), curReal = sumBy(realList, isCur, 'pl'), goldUnreal = sumBy(holds, isGold, 'pl'), goldReal = sumBy(realList, isGold, 'pl'), fundUnreal = sumBy(holds, isFund, 'pl');
+  const stockPL = unreal - fxUnreal - fundUnreal, netDiv = cashSum - loanSum, total = real - fxReal + netDiv; // 股票損益＝只算股票未實現；總損益＝股票已實現＋股息（扣利息）
   const days = firstIn ? daysBetween(firstIn, today) : 0;
   // dividends expected this / next month from announced events
   const ym = today.slice(0, 7), nd = new Date(today); nd.setDate(1); nd.setMonth(nd.getMonth() + 1); const ym2 = nd.toISOString().slice(0, 7);
@@ -541,7 +543,7 @@ function compute(a, raw) { // raw：日股用日圓原值計算（只拿來顯�
   return { holds, mv, cost, unreal, divHeld, unrealRet: cost ? unreal / cost : 0, real, realDiv, realCost, realRet: realCost ? real / realCost : 0, realList, divs: Object.values(divs),
     fxPL: holds.reduce((s, h) => s + (isFX(h.code) ? h.pl : 0), 0), cashSum, origSum, otherSum, repayExt, wtaxSum: TX.reduce((s, t) => s + (t.type === 'cash' ? t.wtax || 0 : 0), 0), loanSum, netDiv, divCount: a.txns.filter(divPaid).length, inSum, outSum, invest, balance,
     value: balance + mv, netValue: balance + mv - sellCost, stockPL, total, loanBal, equity: balance + mv - loanBal,
-    stockRet: invest ? stockPL / invest : 0, totalRet: invest ? total / invest : 0, days, hasFx, fxUnreal, fxReal, fxCost, fxTotal: fxUnreal + fxReal, hasCur: hasBy(isCur), hasGold: hasBy(isGold), curUnreal, curReal, curTotal: curUnreal + curReal, goldUnreal, goldReal, goldTotal: goldUnreal + goldReal,
+    stockRet: invest ? stockPL / invest : 0, totalRet: invest ? total / invest : 0, days, hasFx, fxUnreal, fxReal, fxCost, fxTotal: fxUnreal + fxReal, hasCur: hasBy(isCur), hasGold: hasBy(isGold), curUnreal, curReal, curTotal: curUnreal + curReal, goldUnreal, goldReal, goldTotal: goldUnreal + goldReal, hasFund: hasBy(isFund), fundUnreal,
     totalAnn: invest ? annualize(total / invest, days) : 0, stockAnn: invest ? annualize(stockPL / invest, days) : 0,
     thisM, nextM, todayPL, todayRet: (mv - todayPL) ? todayPL / (mv - todayPL) : 0,
     div12, divYear, loanYear, monthAvg: (divYear - loanYear) / Math.max(1, monthsElapsed) };
@@ -914,6 +916,7 @@ function render() {
   painting = true; try { $('#app').innerHTML = banner() + html; } finally { painting = false; }
   renderNav();
   const mt = $('.mk-track'); if (mt && V.mkIdx) { mt.style.scrollBehavior = 'auto'; mt.scrollLeft = Math.min(V.mkIdx, (+mt.dataset.n || 1) - 1) * (mt.clientWidth + 12); }
+  const st = $('.sk-track'); if (st && V.skIdx) { st.style.scrollBehavior = 'auto'; st.scrollLeft = Math.min(V.skIdx, 1) * (st.clientWidth + 12); }
   const lt = $('.ln-track'); if (lt && V.lnIdx) { lt.style.scrollBehavior = 'auto'; lt.scrollLeft = Math.min(V.lnIdx, (+lt.dataset.n || 1) - 1) * (lt.clientWidth + 12); }
   const tt = $('.tgt-track'); if (tt && V.tgtIdx) { tt.style.scrollBehavior = 'auto'; tt.scrollLeft = Math.min(V.tgtIdx, (+tt.dataset.n || 1) - 1) * (tt.clientWidth + 12); }
   if (V.sheet) renderSheet(); else $('#sheetRoot').innerHTML = '';
@@ -963,12 +966,12 @@ function targetCard(a, m) {
 // 每月股息目標：每個帳戶各自設定；還沒設定過的帳戶沿用舊的共用目標
 const goalOf = a => a && a.goal != null ? a.goal : S.settings.goal;
 // 總覽黑欄「股票」：扣掉外幣（外幣另在「外幣」分頁看）
-function stockView(m) {
-  const F = m.holds.filter(h => isFX(h.code)), R = m.realList.filter(r => isFX(r.code));
-  const mv = m.mv - F.reduce((s, h) => s + h.mv, 0), cost = m.cost - F.reduce((s, h) => s + h.cost, 0), unreal = m.unreal - F.reduce((s, h) => s + h.pl, 0);
-  const real = m.real - R.reduce((s, r) => s + r.pl, 0), realCost = m.realCost - R.reduce((s, r) => s + r.cost, 0), todayPL = m.todayPL - F.reduce((s, h) => s + (h.today || 0), 0);
-  const realD = real + m.realDiv - R.reduce((s, r) => s + (r.div || 0), 0); // 含股利：價差＋賣掉的股票持有期間領的股利（跟「實現損益」頁的含股利模式同算法）
-  return { mv, cost, unreal, unrealRet: cost ? unreal / cost : 0, real, realRet: realCost ? real / realCost : 0, realD, realDRet: realCost ? realD / realCost : 0, todayPL };
+function stockView(m, fund) { // fund：只算日本基金；否則只算股票（不含外幣、黃金、基金）
+  const inK = c => fund ? isFund(c) : !isFX(c) && !isFund(c), H = m.holds.filter(h => inK(h.code)), R = m.realList.filter(r => inK(r.code)), sum = (L, f) => L.reduce((s, x) => s + (f(x) || 0), 0);
+  const mv = sum(H, h => h.mv), cost = sum(H, h => h.cost), unreal = sum(H, h => h.pl), todayPL = sum(H, h => h.today);
+  const real = sum(R, r => r.pl), realCost = sum(R, r => r.cost), realD = real + sum(R, r => r.div); // 含股利：價差＋賣掉的部位持有期間領的股利（跟「實現損益」頁的含股利模式同算法）
+  const divCash = sum(m.divs.filter(d => inK(d.code)), d => d.cash);
+  return { mv, cost, unreal, unrealRet: cost ? unreal / cost : 0, real, realRet: realCost ? real / realCost : 0, realD, realDRet: realCost ? realD / realCost : 0, todayPL, divCash, has: H.length + R.length > 0 };
 }
 // 總覽黑欄「外幣」：各幣別持有、匯率、台幣現值與匯差損益
 /* ---------- 大盤比較：追蹤股票自掛牌日起的漲幅 vs 同期加權指數 ---------- */
@@ -1082,8 +1085,12 @@ ${V.heroView === 'gold' ? heroGold(a, m) : V.heroView === 'mkt' ? heroMkt() : V.
     <div class="tiles">
       <button class="tile" data-a="tab" data-v="ledger"><span class="small">總損益（已實現＋股息）</span><span class="v num ${cls(m.total)}" style="font-size:clamp(17px,5.2vw,21px);white-space:nowrap">${arrow(m.total)}${money(m.total, { plus: true })}</span><span class="small num">${pct(m.totalRet)}・年化 ${pct(m.totalAnn)}</span></button>
       <button class="tile" data-a="tab" data-v="ledger"><span class="small">股票損益（未實現）</span><span class="v num ${cls(m.stockPL)}" style="font-size:clamp(17px,5.2vw,21px);white-space:nowrap">${arrow(m.stockPL)}${money(m.stockPL, { plus: true })}</span><span class="small num">${pct(m.stockRet)}・年化 ${pct(m.stockAnn)}</span></button>
-      ${m.hasCur ? `<button class="tile" data-a="tab" data-v="ledger"><span class="small">外幣損益（未實現）</span><span class="v num ${cls(m.curUnreal)}" style="font-size:clamp(17px,5.2vw,21px);white-space:nowrap">${arrow(m.curUnreal)}${money(m.curUnreal, { plus: true })}</span></button>` : ''}${m.hasGold ? `<button class="tile" data-a="tab" data-v="ledger"><span class="small">黃金損益（未實現）</span><span class="v num ${cls(m.goldUnreal)}" style="font-size:clamp(17px,5.2vw,21px);white-space:nowrap">${arrow(m.goldUnreal)}${money(m.goldUnreal, { plus: true })}</span></button>` : ''}
-    </div>` : ((ms) => `    <div><div class="lbl">總價值（股票市值）</div><div class="big">${money(ms.mv)}</div><div class="lbl" style="font-size:12px">${pdate ? '股價 ' + roc(pdate) : '尚未有股價'}${ms.todayPL ? `・今日 <span class="${ms.todayPL > 0 ? 'upc' : 'downc'} num">${arrow(ms.todayPL)}${money(ms.todayPL, { plus: true })}</span>` : ''}</div></div>
+    </div>
+    ${(() => { const T = [m.hasFund && ['基金', m.fundUnreal], m.hasCur && ['外幣', m.curUnreal], m.hasGold && ['黃金', m.goldUnreal]].filter(Boolean); return T.length ? `<div class="tiles mini-tiles" style="grid-template-columns:repeat(${T.length},minmax(0,1fr));margin-top:-6px">${T.map(([k, v]) => `<button class="tile" data-a="tab" data-v="ledger"><span class="small">${k}（未實現）</span><span class="v num ${cls(v)}" style="font-size:${T.length > 2 ? 'clamp(14px,4.3vw,17px)' : 'clamp(16px,4.8vw,19px)'};white-space:nowrap">${money(v, { plus: true })}</span></button>`).join('')}</div>` : ''; })()}
+` : (() => { const ms = stockView(m), fs = stockView(m, true);
+    const FD = a.txns.filter(t => t.type === 'cash' && isFund(t.code)).map(twTx), c12 = new Date(todayISO()); c12.setFullYear(c12.getFullYear() - 1); const cut12 = c12.toISOString().slice(0, 10); // 股票頁的股息不含基金分配金
+    const sd = { net: m.netDiv - FD.reduce((s, t) => s + t.amount, 0), orig: m.origSum - FD.reduce((s, t) => s + origOf(t), 0), n: m.divCount - FD.filter(divPaid).length, d12: m.div12 - FD.filter(t => t.date > cut12).reduce((s, t) => s + t.amount, 0) };
+    const stockHtml = `    <div><div class="lbl">總價值（股票市值）</div><div class="big">${money(ms.mv)}</div><div class="lbl" style="font-size:12px">${pdate ? '股價 ' + roc(pdate) : '尚未有股價'}${ms.todayPL ? `・今日 <span class="${ms.todayPL > 0 ? 'upc' : 'downc'} num">${arrow(ms.todayPL)}${money(ms.todayPL, { plus: true })}</span>` : ''}</div></div>
     <div style="display:flex;flex-direction:column;gap:8px">
       <div class="hrow"><span>總成本</span><span class="num">${money(ms.cost)}</span></div>
       <div class="hrow"><span>未實現損益</span><span style="display:flex;gap:8px;align-items:center"><span class="pill ${cls(ms.unreal)}">${arrow(ms.unreal)}${pct(ms.unrealRet)}</span><span class="num ${ms.unreal > 0 ? 'upc' : ms.unreal < 0 ? 'downc' : ''}">${money(ms.unreal, { plus: true })}</span></span></div>
@@ -1093,9 +1100,19 @@ ${V.heroView === 'gold' ? heroGold(a, m) : V.heroView === 'mkt' ? heroMkt() : V.
       <div class="hrow"><span>下月可領</span><span class="num goldc">${money(m.nextM)}</span></div>
     </div>
     <div class="tiles">
-      <button class="tile" data-a="tab" data-v="hist"><span class="small">累計股息（最後股利）</span><span class="v gold">${money(m.netDiv)}</span><span class="small num">原始 ${money(m.origSum)}</span><span class="small num">利息 ${money(m.loanSum)}</span></button>
-      <button class="tile" data-a="tab" data-v="hist"><span class="small">領息次數</span><span class="v">${m.divCount} 次</span><span class="small">近 12 月股息 ${money(m.div12)}</span></button>
-    </div>`)(stockView(m))}
+      <button class="tile" data-a="tab" data-v="hist"><span class="small">累計股息（最後股利）</span><span class="v gold">${money(sd.net)}</span><span class="small num">原始 ${money(sd.orig)}</span><span class="small num">利息 ${money(m.loanSum)}</span></button>
+      <button class="tile" data-a="tab" data-v="hist"><span class="small">領息次數</span><span class="v">${sd.n} 次</span><span class="small">近 12 月股息 ${money(sd.d12)}</span></button>
+    </div>`;
+    if (!fs.has) return stockHtml;
+    const row = (k, v, r) => `<div class="hrow"><span>${k}</span><span style="display:flex;gap:8px;align-items:center">${r != null ? `<span class="pill ${cls(v)}">${arrow(v)}${pct(r)}</span>` : ''}<span class="num ${v > 0 ? 'upc' : v < 0 ? 'downc' : ''}">${money(v, { plus: true })}</span></span></div>`;
+    const fundHtml = `<div><div class="lbl">總價值（基金市值）</div><div class="big">${money(fs.mv)}</div><div class="lbl" style="font-size:12px">基準價額每日自動更新${fs.todayPL ? `・今日 <span class="${fs.todayPL > 0 ? 'upc' : 'downc'} num">${arrow(fs.todayPL)}${money(fs.todayPL, { plus: true })}</span>` : ''}</div></div>
+    <div style="display:flex;flex-direction:column;gap:8px">
+      <div class="hrow"><span>總成本</span><span class="num">${money(fs.cost)}</span></div>
+      ${row('未實現損益', fs.unreal, fs.unrealRet)}${row('已實現損益', fs.real, fs.realRet)}${row('已實現損益（含分配金）', fs.realD, fs.realDRet)}
+      <div class="hrow"><span>累計分配金</span><span class="num goldc">${money(fs.divCash)}</span></div>
+    </div>`;
+    const idx = Math.min(V.skIdx || 0, 1), seg = `<div class="sk-tabs" aria-hidden="true">${['股票', '基金'].map((t, k) => `<span class="${k === idx ? 'on' : ''}">${t}</span>`).join('')}</div>`;
+    return `${seg}<div class="sk-track" data-n="2"><div class="sk-slide">${stockHtml}</div><div class="sk-slide">${fundHtml}</div></div><div class="tgt-dots sk-dots" aria-hidden="true">${[0, 1].map(k => `<span class="${k === idx ? 'on' : ''}"></span>`).join('')}</div>`; })()}
   </section>
   ${pendingCard(a, true)}
   ${requestCard()}
@@ -1552,8 +1569,8 @@ const MANUAL = [
     ['建議順序', '先記「資金 → 存入」放進證券戶的錢，再記買進。這樣「帳戶餘額」才會正確，不會變負數。']
   ]],
   ['總覽黑欄怎麼看', [
-    ['帳戶資金', '帳戶現值＝帳戶餘額＋股票與外幣市值。投資總額＝存入－出金（＋用定期定額或其他來源還的借款、外幣存入）。帳戶餘額＝存入－出金－買進花費＋賣出淨收入＋現金股利－利息＋借入－從帳戶扣的還款。股票損益＝只算股票的未實現（目前持有股票的市值－持有成本）；總損益＝股票已實現損益＋累計股息（扣利息）。有外幣時另外一格「外幣損益（未實現）」、有黃金時另外一格「黃金損益（未實現）」，只算目前持有部位的未實現損益；已實現的部分在帳本「實現損益」的外幣、黃金分頁看。兩者的報酬率都是除以投資總額，年化從第一筆存入起算。'],
-    ['股票', '只算股票：總價值（市值）、總成本、未實現／已實現損益、已實現損益（含股利）、本月與下月可領股息。已實現損益（含股利）＝賣出的價差＋賣掉的股票在持有期間領到的股利（跟「實現損益」頁的「含股利」相同），百分比都是除以賣出部位的成本。外幣不算在這裡。'],
+    ['帳戶資金', '帳戶現值＝帳戶餘額＋股票與外幣市值。投資總額＝存入－出金（＋用定期定額或其他來源還的借款、外幣存入）。帳戶餘額＝存入－出金－買進花費＋賣出淨收入＋現金股利－利息＋借入－從帳戶扣的還款。股票損益＝只算股票的未實現（目前持有股票的市值－持有成本）；總損益＝股票已實現損益＋累計股息（扣利息）。有基金、外幣或黃金時，下方另外一排小格顯示「基金／外幣／黃金（未實現）」，只算目前持有部位的未實現損益（股票損益不含這三類）；已實現的部分在帳本「實現損益」的外幣、黃金分頁看。兩者的報酬率都是除以投資總額，年化從第一筆存入起算。'],
+    ['股票', '只算股票：總價值（市值）、總成本、未實現／已實現損益、已實現損益（含股利）、本月與下月可領股息。已實現損益（含股利）＝賣出的價差＋賣掉的股票在持有期間領到的股利（跟「實現損益」頁的「含股利」相同），百分比都是除以賣出部位的成本。外幣不算在這裡。有日本基金時，這頁可左右滑：左邊「股票」、右邊「基金」（基金市值、成本、未實現／已實現損益、累計分配金），股票頁的數字不含基金。'],
     ['外幣', '每個幣別的持有金額、今日匯率、台幣市值和匯差損益；賣過外幣時，另外顯示已實現損益。'],
     ['黃金', '黃金存摺的持有公克數、平均成本、台銀牌價、市值和損益。市值用台銀黃金存摺「本行買入」價（賣回給銀行的價格）估算，平日跟著股價一起更新。台銀網站擋住自動抓取時，改用櫃買中心黃金現貨「臺銀金」（台銀報價）換算每公克的買價當參考，畫面會標明「櫃買臺銀金」，和台銀牌價通常只差幾十元。'],
     ['大盤', '在「設定」→「大盤比較・追蹤股票」輸入代號或名稱（會跳出建議，點一下就加入）後，這裡每檔股票一張卡片，左右滑切換（下方圓點是第幾檔），列出從掛牌日到最新交易日的漲跌幅、同期加權指數的漲跌幅與點數、兩者差幾個百分點，以及「跟大盤同漲跌應為多少元」「照股價漲跌幅換算大盤應為幾點」。以掛牌日收盤為起點（00403A、00400A 用掛牌淨值），股價不含配息。剛加入的股票，要等下一次自動更新（平日 14:40～21:10）查好掛牌資料後才會出現。'],
@@ -2244,6 +2261,7 @@ function showSugg(q) {
 document.addEventListener('scroll', e => {
   const tr = e.target; if (!tr.classList) return;
   const i = Math.round(tr.scrollLeft / Math.max(1, tr.clientWidth + 12));
+  if (tr.classList.contains('sk-track')) { V.skIdx = i; tr.parentElement.querySelectorAll('.sk-dots span, .sk-tabs span').forEach(d => d.classList.toggle('on', [...d.parentElement.children].indexOf(d) === i)); return; }
   if (tr.classList.contains('mk-track')) { V.mkIdx = i; tr.parentElement.querySelectorAll('.mk-dots span').forEach((d, j) => d.classList.toggle('on', j === i)); return; }
   const ln = tr.classList.contains('ln-track'); if (!ln && !tr.classList.contains('tgt-track')) return;
   if (ln) V.lnIdx = i; else V.tgtIdx = i;
@@ -2440,7 +2458,7 @@ function xlsxSheets(a) {
     ['帳戶餘額', I(m.balance), '帳戶裡的現金'], ['股票市值', I(m.mv), ''], ['持有成本', I(m.cost), ''], ['未實現損益', I(m.unreal), ''],
     ['已實現損益', I(m.real), '賣出的價差'], ['累計實收股息', I(m.cashSum), '扣匯費、健保後'], ['累計利息', I(m.loanSum), ''],
     ['帳戶現值', I(m.value), '帳戶餘額 ＋ 市值'], ['借款餘額', I(m.loanBal), ''], ['扣除借款後淨值', I(m.equity), '帳戶現值 − 借款餘額'],
-    ['股票損益（未實現）', I(m.stockPL), '目前持有股票的市值 − 持有成本（不含外幣、黃金）'], ['總損益（已實現＋股息）', I(m.total), '股票已實現損益 ＋ 累計股息（扣利息）'], ['外幣損益', I(m.curTotal), '外幣的未實現＋已實現損益'], ['黃金損益', I(m.goldTotal), '黃金的未實現＋已實現損益'], ['總報酬率', P(m.totalRet), '總損益 ÷ 投資總額']];
+    ['股票損益（未實現）', I(m.stockPL), '目前持有股票的市值 − 持有成本（不含基金、外幣、黃金）'], ['總損益（已實現＋股息）', I(m.total), '股票已實現損益 ＋ 累計股息（扣利息）'], ['外幣損益', I(m.curTotal), '外幣的未實現＋已實現損益'], ['黃金損益', I(m.goldTotal), '黃金的未實現＋已實現損益'], ['總報酬率', P(m.totalRet), '總損益 ÷ 投資總額']];
   return [{ name: '總覽', cols: [18, 16, 36], rows: ov }, { name: '交易紀錄', cols: [11, 14, 9, 18, 16, 15, 9, 9, 13, 11, 12, 9, 16, 24], rows: tx },
     { name: '庫存損益', cols: [9, 18, 11, 13, 10, 9, 13, 13, 9, 11, 13, 11, 11], rows: hd }, { name: '股利', cols: [11, 9, 18, 10, 11, 11, 9, 11, 10, 24], rows: dv },
     { name: '實現損益', cols: [11, 9, 18, 10, 9, 18, 9, 9, 13, 12, 9], rows: rl }];
