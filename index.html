@@ -334,7 +334,7 @@ const jpTag = c => isJP(c) ? '<span class="tag jp-tag">日股</span>' : '';
 function txAmt(t, n, opt) { return isJP(t.code) && t.type !== 'stock' ? `${yen(n, opt && opt.plus)}<span class="small" style="font-weight:400"> ≈${money(n * (t.fx || jpyRate()), opt)}</span>` : money(n, opt); }
 // ---- 外幣（當成一項投資）：買進 fxbuy／賣出 fxsell／利息 fxint，欄位 cur、qty（外幣金額）、rate（1 外幣＝幾台幣）、fee（台幣） ----
 // 黃金存摺（代號 GOLD，單位公克）沿用外幣的記帳方式（fxbuy／fxsell，cur:'GOLD'），畫面另外放在「黃金」
-const FX_CURS = { USD: ['美元', 'US$'], JPY: ['日圓', '¥'], GOLD: ['黃金', ''] };
+const FX_CURS = { USD: ['美元', 'US$'], JPY: ['日圓', '¥'], CNY: ['人民幣', 'CN¥'], GOLD: ['黃金', ''] };
 const isFX = c => !!FX_CURS[c];
 const isGold = c => c === 'GOLD';
 const isCur = c => isFX(c) && !isGold(c); // 真正的外幣（不含黃金）
@@ -350,7 +350,7 @@ function goldPrice() { // 台銀黃金存摺牌價「本行買入」（賣回給
   let last = null; for (const a of S.accounts) for (const t of a.txns) if (t.cur === 'GOLD' && t.rate > 0 && (!last || t.date >= last.date)) last = t;
   return last ? last.rate : 0;
 }
-function fxRate(c) { return c === 'GOLD' ? goldPrice() : c === 'JPY' ? jpyRate() : (MARKET && MARKET.fx && MARKET.fx[c]) || 32; }
+function fxRate(c) { return c === 'GOLD' ? goldPrice() : c === 'JPY' ? jpyRate() : (MARKET && MARKET.fx && MARKET.fx[c]) || ({ CNY: 4.5 })[c] || 32; }
 function fxPrev(c) { if (c === 'GOLD') { const g = MARKET && MARKET.gold; return g && g.prev > 0 ? g.prev : null; } const p = MARKET && MARKET.fx_prev; return p && p[c] ? p[c] : null; }
 const fxAmt = (c, n) => S.settings.hide ? '＊＊＊＊' : c === 'GOLD' ? grp(n, Math.abs(n % 1) > 0.001 ? 2 : 0) + ' 公克' : FX_CURS[c][1] + grp(n, Math.abs(n % 1) > 0.001 ? 2 : 0);
 const fxRateTxt = (c, r) => c === 'GOLD' ? grp(r, Math.abs(r % 1) > 0.001 ? 2 : 0) : grp(r, c === 'JPY' ? 4 : 2);
@@ -511,6 +511,8 @@ function compute(a, raw) { // raw：日股用日圓原值計算（只拿來顯�
   // 外幣・黃金的損益另外算，不放進股票損益、總損益
   const fxUnreal = holds.reduce((s, h) => s + (isFX(h.code) ? h.pl : 0), 0), fxCost = holds.reduce((s, h) => s + (isFX(h.code) ? h.cost : 0), 0), fxReal = realList.reduce((s, r) => s + (isFX(r.code) ? r.pl : 0), 0);
   const hasFx = holds.some(h => isFX(h.code)) || realList.some(r => isFX(r.code));
+  const sumBy = (L, f, k) => L.reduce((s, x) => s + (f(x.code) ? x[k] : 0), 0), hasBy = f => holds.some(h => f(h.code)) || realList.some(r => f(r.code));
+  const curUnreal = sumBy(holds, isCur, 'pl'), curReal = sumBy(realList, isCur, 'pl'), goldUnreal = sumBy(holds, isGold, 'pl'), goldReal = sumBy(realList, isGold, 'pl');
   const stockPL = unreal - fxUnreal, netDiv = cashSum - loanSum, total = real - fxReal + netDiv; // 股票損益＝只算股票未實現；總損益＝股票已實現＋股息（扣利息）
   const days = firstIn ? daysBetween(firstIn, today) : 0;
   // dividends expected this / next month from announced events
@@ -533,7 +535,7 @@ function compute(a, raw) { // raw：日股用日圓原值計算（只拿來顯�
   return { holds, mv, cost, unreal, divHeld, unrealRet: cost ? unreal / cost : 0, real, realDiv, realCost, realRet: realCost ? real / realCost : 0, realList, divs: Object.values(divs),
     fxPL: holds.reduce((s, h) => s + (isFX(h.code) ? h.pl : 0), 0), cashSum, origSum, otherSum, repayExt, wtaxSum: TX.reduce((s, t) => s + (t.type === 'cash' ? t.wtax || 0 : 0), 0), loanSum, netDiv, divCount: a.txns.filter(divPaid).length, inSum, outSum, invest, balance,
     value: balance + mv, netValue: balance + mv - sellCost, stockPL, total, loanBal, equity: balance + mv - loanBal,
-    stockRet: invest ? stockPL / invest : 0, totalRet: invest ? total / invest : 0, days, hasFx, fxUnreal, fxReal, fxCost, fxTotal: fxUnreal + fxReal,
+    stockRet: invest ? stockPL / invest : 0, totalRet: invest ? total / invest : 0, days, hasFx, fxUnreal, fxReal, fxCost, fxTotal: fxUnreal + fxReal, hasCur: hasBy(isCur), hasGold: hasBy(isGold), curUnreal, curReal, curTotal: curUnreal + curReal, goldUnreal, goldReal, goldTotal: goldUnreal + goldReal,
     totalAnn: invest ? annualize(total / invest, days) : 0, stockAnn: invest ? annualize(stockPL / invest, days) : 0,
     thisM, nextM, todayPL, todayRet: (mv - todayPL) ? todayPL / (mv - todayPL) : 0,
     div12, divYear, loanYear, monthAvg: (divYear - loanYear) / Math.max(1, monthsElapsed) };
@@ -1074,7 +1076,7 @@ ${V.heroView === 'gold' ? heroGold(a, m) : V.heroView === 'mkt' ? heroMkt() : V.
     <div class="tiles">
       <button class="tile" data-a="tab" data-v="ledger"><span class="small">總損益（已實現＋股息）</span><span class="v num ${cls(m.total)}" style="font-size:clamp(17px,5.2vw,21px);white-space:nowrap">${arrow(m.total)}${money(m.total, { plus: true })}</span><span class="small num">${pct(m.totalRet)}・年化 ${pct(m.totalAnn)}</span></button>
       <button class="tile" data-a="tab" data-v="ledger"><span class="small">股票損益（未實現）</span><span class="v num ${cls(m.stockPL)}" style="font-size:clamp(17px,5.2vw,21px);white-space:nowrap">${arrow(m.stockPL)}${money(m.stockPL, { plus: true })}</span><span class="small num">${pct(m.stockRet)}・年化 ${pct(m.stockAnn)}</span></button>
-      ${m.hasFx ? `<button class="tile" data-a="tab" data-v="ledger" style="grid-column:1/-1"><span class="small">外幣・黃金損益（未實現＋已實現）</span><span class="v num ${cls(m.fxTotal)}" style="font-size:clamp(17px,5.2vw,21px);white-space:nowrap">${arrow(m.fxTotal)}${money(m.fxTotal, { plus: true })}</span><span class="small num">未實現 ${money(m.fxUnreal, { plus: true })}・已實現 ${money(m.fxReal, { plus: true })}</span></button>` : ''}
+      ${m.hasCur ? `<button class="tile" data-a="tab" data-v="ledger"><span class="small">外幣損益</span><span class="v num ${cls(m.curTotal)}" style="font-size:clamp(17px,5.2vw,21px);white-space:nowrap">${arrow(m.curTotal)}${money(m.curTotal, { plus: true })}</span><span class="small num">未實現 ${money(m.curUnreal, { plus: true })}<br>已實現 ${money(m.curReal, { plus: true })}</span></button>` : ''}${m.hasGold ? `<button class="tile" data-a="tab" data-v="ledger"><span class="small">黃金損益</span><span class="v num ${cls(m.goldTotal)}" style="font-size:clamp(17px,5.2vw,21px);white-space:nowrap">${arrow(m.goldTotal)}${money(m.goldTotal, { plus: true })}</span><span class="small num">未實現 ${money(m.goldUnreal, { plus: true })}<br>已實現 ${money(m.goldReal, { plus: true })}</span></button>` : ''}
     </div>` : ((ms) => `    <div><div class="lbl">總價值（股票市值）</div><div class="big">${money(ms.mv)}</div><div class="lbl" style="font-size:12px">${pdate ? '股價 ' + roc(pdate) : '尚未有股價'}${ms.todayPL ? `・今日 <span class="${ms.todayPL > 0 ? 'upc' : 'downc'} num">${arrow(ms.todayPL)}${money(ms.todayPL, { plus: true })}</span>` : ''}</div></div>
     <div style="display:flex;flex-direction:column;gap:8px">
       <div class="hrow"><span>總成本</span><span class="num">${money(ms.cost)}</span></div>
@@ -1499,7 +1501,7 @@ function pageAccounts(a0, m0) {
           ${kv('投資總額', money(m.invest))}${kv('帳戶餘額', money(m.balance) + (m.invest ? `<span class="small">（${pct(m.balance / m.invest, 2, false)}）</span>` : ''))}
           ${kv('股票市值', money(m.mv))}${kv('帳戶現值', money(m.value))}
           ${kv('累計最後股利', money(m.netDiv), 'gold')}${kv('帳戶淨值', money(m.netValue))}
-          ${kv('股票損益（未實現）', money(m.stockPL, { plus: true }), cls(m.stockPL))}${m.hasFx ? kv('外幣・黃金損益', money(m.fxTotal, { plus: true }), cls(m.fxTotal)) + kv('　未實現／已實現', money(m.fxUnreal, { plus: true }) + ' / ' + money(m.fxReal, { plus: true })) : ''}${kv('報酬率／年化', pct(m.stockRet) + ' / ' + pct(m.stockAnn, 1), cls(m.stockPL))}
+          ${kv('股票損益（未實現）', money(m.stockPL, { plus: true }), cls(m.stockPL))}${m.hasCur ? kv('外幣損益', money(m.curTotal, { plus: true }), cls(m.curTotal)) + kv('　未實現／已實現', money(m.curUnreal, { plus: true }) + ' / ' + money(m.curReal, { plus: true })) : ''}${m.hasGold ? kv('黃金損益', money(m.goldTotal, { plus: true }), cls(m.goldTotal)) + kv('　未實現／已實現', money(m.goldUnreal, { plus: true }) + ' / ' + money(m.goldReal, { plus: true })) : ''}${kv('報酬率／年化', pct(m.stockRet) + ' / ' + pct(m.stockAnn, 1), cls(m.stockPL))}
           ${kv('總損益（已實現＋股息）', money(m.total, { plus: true }), cls(m.total))}${kv('總報酬率／年化', pct(m.totalRet) + ' / ' + pct(m.totalAnn, 1), cls(m.total))}
         </div>
         <div class="grid2">
@@ -1544,7 +1546,7 @@ const MANUAL = [
     ['建議順序', '先記「資金 → 存入」放進證券戶的錢，再記買進。這樣「帳戶餘額」才會正確，不會變負數。']
   ]],
   ['總覽黑欄怎麼看', [
-    ['帳戶資金', '帳戶現值＝帳戶餘額＋股票與外幣市值。投資總額＝存入－出金（＋用定期定額或其他來源還的借款、外幣存入）。帳戶餘額＝存入－出金－買進花費＋賣出淨收入＋現金股利－利息＋借入－從帳戶扣的還款。股票損益＝只算股票的未實現（目前持有股票的市值－持有成本）；總損益＝股票已實現損益＋累計股息（扣利息）。有外幣或黃金時，另外一格「外幣・黃金損益」＝外幣、黃金的未實現＋已實現損益。兩者的報酬率都是除以投資總額，年化從第一筆存入起算。'],
+    ['帳戶資金', '帳戶現值＝帳戶餘額＋股票與外幣市值。投資總額＝存入－出金（＋用定期定額或其他來源還的借款、外幣存入）。帳戶餘額＝存入－出金－買進花費＋賣出淨收入＋現金股利－利息＋借入－從帳戶扣的還款。股票損益＝只算股票的未實現（目前持有股票的市值－持有成本）；總損益＝股票已實現損益＋累計股息（扣利息）。有外幣時另外一格「外幣損益」、有黃金時另外一格「黃金損益」，都是未實現＋已實現損益。兩者的報酬率都是除以投資總額，年化從第一筆存入起算。'],
     ['股票', '只算股票：總價值（市值）、總成本、未實現／已實現損益、已實現損益（含股利）、本月與下月可領股息。已實現損益（含股利）＝賣出的價差＋賣掉的股票在持有期間領到的股利（跟「實現損益」頁的「含股利」相同），百分比都是除以賣出部位的成本。外幣不算在這裡。'],
     ['外幣', '每個幣別的持有金額、今日匯率、台幣市值和匯差損益；賣過外幣時，另外顯示已實現損益。'],
     ['黃金', '黃金存摺的持有公克數、平均成本、台銀牌價、市值和損益。市值用台銀黃金存摺「本行買入」價（賣回給銀行的價格）估算，平日跟著股價一起更新。台銀網站擋住自動抓取時，改用櫃買中心黃金現貨「臺銀金」（台銀報價）換算每公克的買價當參考，畫面會標明「櫃買臺銀金」，和台銀牌價通常只差幾十元。'],
@@ -2429,7 +2431,7 @@ function xlsxSheets(a) {
     ['帳戶餘額', I(m.balance), '帳戶裡的現金'], ['股票市值', I(m.mv), ''], ['持有成本', I(m.cost), ''], ['未實現損益', I(m.unreal), ''],
     ['已實現損益', I(m.real), '賣出的價差'], ['累計實收股息', I(m.cashSum), '扣匯費、健保後'], ['累計利息', I(m.loanSum), ''],
     ['帳戶現值', I(m.value), '帳戶餘額 ＋ 市值'], ['借款餘額', I(m.loanBal), ''], ['扣除借款後淨值', I(m.equity), '帳戶現值 − 借款餘額'],
-    ['股票損益（未實現）', I(m.stockPL), '目前持有股票的市值 − 持有成本（不含外幣、黃金）'], ['總損益（已實現＋股息）', I(m.total), '股票已實現損益 ＋ 累計股息（扣利息）'], ['外幣・黃金損益', I(m.fxTotal), '外幣、黃金的未實現＋已實現損益'], ['總報酬率', P(m.totalRet), '總損益 ÷ 投資總額']];
+    ['股票損益（未實現）', I(m.stockPL), '目前持有股票的市值 − 持有成本（不含外幣、黃金）'], ['總損益（已實現＋股息）', I(m.total), '股票已實現損益 ＋ 累計股息（扣利息）'], ['外幣損益', I(m.curTotal), '外幣的未實現＋已實現損益'], ['黃金損益', I(m.goldTotal), '黃金的未實現＋已實現損益'], ['總報酬率', P(m.totalRet), '總損益 ÷ 投資總額']];
   return [{ name: '總覽', cols: [18, 16, 36], rows: ov }, { name: '交易紀錄', cols: [11, 14, 9, 18, 16, 15, 9, 9, 13, 11, 12, 9, 16, 24], rows: tx },
     { name: '庫存損益', cols: [9, 18, 11, 13, 10, 9, 13, 13, 9, 11, 13, 11, 11], rows: hd }, { name: '股利', cols: [11, 9, 18, 10, 11, 11, 9, 11, 10, 24], rows: dv },
     { name: '實現損益', cols: [11, 9, 18, 10, 9, 18, 9, 9, 13, 12, 9], rows: rl }];

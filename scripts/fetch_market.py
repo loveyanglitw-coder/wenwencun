@@ -479,7 +479,7 @@ def bot_fx():
     out = {}
     for line in text.splitlines():
         cols = [c.strip() for c in line.split(',')]
-        if not cols or cols[0] not in ('USD', 'JPY'):
+        if not cols or cols[0] not in ('USD', 'JPY', 'CNY'):
             continue
         try:
             b = cols.index('本行買入') if '本行買入' in cols else 1
@@ -503,7 +503,10 @@ def er_api_fx():
     r = j.get('rates') or {}
     if not r.get('USD') or not r.get('JPY'):
         raise RuntimeError('備援匯率也抓不到')
-    return {'USD': round(1 / r['USD'], 4), 'JPY': round(1 / r['JPY'], 5), 'date': TODAY.isoformat(), 'src': '國際匯率'}
+    out = {'USD': round(1 / r['USD'], 4), 'JPY': round(1 / r['JPY'], 5), 'date': TODAY.isoformat(), 'src': '國際匯率'}
+    if r.get('CNY'):
+        out['CNY'] = round(1 / r['CNY'], 4)
+    return out
 
 
 # ---------------- 日股：只抓 Firestore「jpwatch」裡有人持有的日股 ----------------
@@ -758,7 +761,7 @@ def main():
         new_fx = bot_fx()
         if not fx or {k: v for k, v in new_fx.items() if k != 'date'} != {k: v for k, v in fx.items() if k != 'date'}:
             if fx and str(fx.get('date', ''))[:10] != str(new_fx.get('date', ''))[:10]:
-                fx_prev = {k: fx[k] for k in ('USD', 'JPY', 'date') if k in fx}  # 前一天的匯率，App 用來顯示漲跌
+                fx_prev = {k: fx[k] for k in ('USD', 'JPY', 'CNY', 'date') if k in fx}  # 前一天的匯率，App 用來顯示漲跌
             fx = new_fx
         say(f"匯率：1 USD = {new_fx['USD']}、1 JPY = {new_fx['JPY']} 新台幣")
     except Exception as e:  # noqa: BLE001
