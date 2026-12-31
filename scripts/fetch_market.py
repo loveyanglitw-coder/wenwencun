@@ -510,7 +510,7 @@ def er_api_fx():
 
 
 # ---------------- 日股：只抓 Firestore「jpwatch」裡有人持有的日股 ----------------
-JP_RE = re.compile(r'^\d{3}[0-9A-Z]\.T$')
+JP_RE = re.compile(r'^(\d{3}[0-9A-Z]\.T|[0-9A-Z]{8}\.F)$')  # .F＝日本投資信託（協會代號）
 JST = datetime.timezone(datetime.timedelta(hours=9))
 
 
@@ -623,12 +623,12 @@ def update_listing():
 
 def jp_name(code):
     try:
-        t = get_text(f'https://finance.yahoo.co.jp/quote/{code}')
+        t = get_text(f'https://finance.yahoo.co.jp/quote/{code[:-2] if code.endswith(".F") else code}')
         m = re.search(r'<title>([^<【]+)【', t)
         if m:
             n = html.unescape(m.group(1)).replace('(株)', '').replace('（株）', '').strip()
             if n:
-                return n[:20]
+                return n[:32] if code.endswith('.F') else n[:20]
     except Exception as e:  # noqa: BLE001
         say(f'  {code} 名稱：{e}')
     return None
@@ -646,6 +646,29 @@ def jp_yahoo(code):
     return {'price': round(c, 1), 'chg': round(c - prev, 1),
             'date': datetime.datetime.fromtimestamp(t, JST).date().isoformat(),
             'ename': r['meta'].get('shortName') or r['meta'].get('longName')}
+
+
+def jp_fund(code):
+    # 日本基金：Yahoo!ファイナンス 基金頁的基準價額（每萬口）、前日比、日期
+    t = get_text(f'https://finance.yahoo.co.jp/quote/{code[:-2]}')
+    i = t.find('_CommonPriceBoard__price')
+    if i < 0:
+        raise RuntimeError('找不到基準價額')
+    txt = re.sub(r'<[^>]+>', '', t[i:i + 3000])
+    m = re.search(r'([\d,]+(?:\.\d+)?)\s*前日比\s*([+\-−]?[\d,]+(?:\.\d+)?)', txt)
+    if not m:
+        raise RuntimeError('基準價額格式不符')
+    price = float(m.group(1).replace(',', ''))
+    chg = float(m.group(2).replace(',', '').replace('−', '-'))
+    d = re.search(r'(\d{1,2})/(\d{1,2})', txt[m.end():])
+    today = datetime.datetime.now(JST).date()
+    if d:
+        mo, dd = int(d.group(1)), int(d.group(2))
+        y = today.year - (1 if mo > today.month else 0)
+        date = datetime.date(y, mo, dd).isoformat()
+    else:
+        date = today.isoformat()
+    return {'price': price, 'chg': chg, 'date': date}
 
 
 def jp_stooq(code):
@@ -668,7 +691,7 @@ def fetch_jp(old_prices):
     out = {}
     for code in codes:
         q = None
-        for fn in (jp_yahoo, jp_stooq):
+        for fn in ((jp_fund,) if code.endswith('.F') else (jp_yahoo, jp_stooq)):
             try:
                 q = fn(code)
                 break

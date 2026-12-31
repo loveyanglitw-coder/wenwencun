@@ -318,7 +318,13 @@ const sortTx = list => list.slice().sort((a, b) => a.date < b.date ? -1 : a.date
 
 // ---- 日股（個人版）：代號以 .T 結尾；交易、股利以日圓記錄，每筆帶入帳匯率 fx（1 日圓＝幾台幣），計算時換成台幣 ----
 const JP_ON = true; // 個人版、公開版都可記日股
-const isJP = c => /\.T$/i.test(c || '');
+const isJP = c => /\.[TF]$/i.test(c || ''); // .T 日股、.F 日本基金（都用日圓記錄）
+// ---- 日本基金：代號＝協會代號（8 碼）＋ .F；庫存以「萬口」記，價格是基準價額（每萬口），所以 市值＝萬口數 × 基準價額 ----
+const isFund = c => /\.F$/i.test(c || '');
+const FU = 10000;
+const normCode = c => { c = String(c || '').trim().toUpperCase(); return /^[0-9A-Z]{8}$/.test(c) ? c + '.F' : c; };
+const qtyTxt = (c, s) => isFund(c) ? grp(Math.round(s * FU)) + ' 口' : grp(s) + ' 股';
+const jpKind = c => isFund(c) ? 2 : isJP(c) ? 1 : 0;
 const JP_TAX = 0.20315;
 function jpyRate() { return (MARKET && MARKET.fx && MARKET.fx.JPY) || 0.2; }
 function twTx(t) {
@@ -330,7 +336,7 @@ function twTx(t) {
 }
 const yen = (n, plus) => { if (S.settings.hide) return '＊＊＊＊'; const v = Math.round(n || 0); return (v < 0 ? '−' : plus && v > 0 ? '+' : '') + '¥' + grp(Math.abs(v)); };
 const jpPx = n => '¥' + grp(n, n % 1 ? 1 : 0);
-const jpTag = c => isJP(c) ? '<span class="tag jp-tag">日股</span>' : '';
+const jpTag = c => isFund(c) ? '<span class="tag jp-tag">基金</span>' : isJP(c) ? '<span class="tag jp-tag">日股</span>' : '';
 function txAmt(t, n, opt) { return isJP(t.code) && t.type !== 'stock' ? `${yen(n, opt && opt.plus)}<span class="small" style="font-weight:400"> ≈${money(n * (t.fx || jpyRate()), opt)}</span>` : money(n, opt); }
 // ---- 外幣（當成一項投資）：買進 fxbuy／賣出 fxsell／利息 fxint，欄位 cur、qty（外幣金額）、rate（1 外幣＝幾台幣）、fee（台幣） ----
 // 黃金存摺（代號 GOLD，單位公克）沿用外幣的記帳方式（fxbuy／fxsell，cur:'GOLD'），畫面另外放在「黃金」
@@ -1174,7 +1180,7 @@ function holdList(holds, m) {
         ${h.y ? `<span class="hold-price"><span class="s">現價</span><b class="num ${cls(h.y.chg)}">${jpPx(h.y.price)}</b><span class="num ${cls(h.y.chg)}">${h.y.chg ? arrow(h.y.chg) + (h.y.chg > 0 ? '+' : '−') + grp(Math.abs(h.y.chg), 1) + '（' + pct(h.y.chg / (h.y.price - h.y.chg)) + '）' : '—'}</span></span>` : `<span class="hold-price"><span class="s">現價</span><b class="num ${cls(h.chg)}">${grp(h.price, 2)}</b><span class="num ${cls(h.chg)}">${h.chg ? arrow(h.chg) + (h.chg > 0 ? '+' : '−') + grp(Math.abs(h.chg), 2) + '（' + pct(h.chg / (h.price - h.chg)) + '）' : '—'}</span></span>`}
       </span>
       <span class="hold-body">
-        <span class="kv"><span class="k">庫存（佔 ${grp(m.mv ? h.mv / m.mv * 100 : 0, 1)}%）</span><span class="num" style="font-weight:600">${grp(h.shares)} 股</span><span class="s num">${h.y ? '市值 ' + yen(h.y.mv) + '<br>≈ ' + money(h.mv) : '市值 ' + money(h.mv)}</span></span>
+        <span class="kv"><span class="k">庫存（佔 ${grp(m.mv ? h.mv / m.mv * 100 : 0, 1)}%）</span><span class="num" style="font-weight:600">${qtyTxt(h.code, h.shares)}</span><span class="s num">${h.y ? '市值 ' + yen(h.y.mv) + '<br>≈ ' + money(h.mv) : '市值 ' + money(h.mv)}</span></span>
         <span class="kv" style="align-items:center;text-align:center"><span class="k">${dm ? '損益（含配息）' : '損益試算'}</span><span class="num ${cls(pl)}" style="font-weight:700;font-size:16px">${money(pl, { plus: true })}</span><span class="s num">${h.y && !dm ? '日圓 ' + yen(h.y.pl, true) + '（含匯差）' : dm ? '已領配息 ' + money(h.divRecv) : ''}</span></span>
         <span class="kv" style="align-items:flex-end;text-align:right"><span class="k">報酬率</span><span class="num ${cls(pl)}" style="font-weight:700;font-size:16px">${arrow(pl)}${pct(ret)}</span><span class="s num">年化 ${pct(ann, 1)}</span></span>
       </span>
@@ -1189,8 +1195,8 @@ function divRecords(list, showCode) {
   if (!list.length) return `<div class="list"><div class="empty">還沒有股利紀錄</div></div>`;
   return `<div class="list">${list.map(t => t.type === 'stock' ? `<div class="row tap" data-a="editTx" data-v="${t.id}" role="button" tabindex="0" aria-label="修改這筆"><div class="main"><span class="t">${showCode ? `<b class="num">${esc(t.code)}</b> ` + esc(stockName(t.code)) + '・' : ''}股票股利</span><span class="st num">${roc(t.date)}${t.auto ? '・自動入帳' : ''}</span></div><b class="num">+${grp(t.shares)} 股</b>${delBtn(t.id)}</div>` : `
     <div class="row tap" data-a="editTx" data-v="${t.id}" role="button" tabindex="0" aria-label="修改這筆" style="align-items:flex-start"><div class="main" style="gap:4px">
-      <span class="t">${showCode ? `<b class="num">${esc(t.code)}</b> ` + esc(stockName(t.code)) : '現金股利'}${jpTag(t.code)}</span>
-      <span class="st num">${roc(t.date)}${t.shares ? '・' + grp(t.shares) + ' 股' : ''}${t.perShare ? ' × ' + t.perShare : ''}${t.auto ? '・自動入帳' : ''}${t.memo ? '・' + esc(t.memo) : ''}</span>
+      <span class="t">${showCode ? `<b class="num">${esc(t.code)}</b> ` + esc(stockName(t.code)) : isFund(t.code) ? '分配金' : '現金股利'}${jpTag(t.code)}</span>
+      <span class="st num">${roc(t.date)}${t.shares ? '・' + qtyTxt(t.code, t.shares) : ''}${t.perShare ? ' × ' + t.perShare : ''}${t.auto ? '・自動入帳' : ''}${t.memo ? '・' + esc(t.memo) : ''}</span>
       <span style="display:grid;grid-template-columns:1.2fr 1.1fr .7fr .7fr;gap:6px;margin-top:4px">
         <span class="kv"><span class="k">最後股利金額</span><b class="num gold" style="font-size:16px">${txAmt(t, t.amount - (t.interest || 0) - divPrin(A, t))}</b></span>
         <span class="kv"><span class="k">原始股利金額</span><span class="num" style="font-weight:500">${isJP(t.code) ? yen(origOf(t)) : money(origOf(t))}</span></span>
@@ -1203,9 +1209,9 @@ function pageLedger(a, m) {
   let sum = '', body = '';
   // 庫存損益／實現損益：股票與外幣（含黃金）分開看，帳戶有外幣時才出現切換
   // 庫存損益／實現損益：股票、外幣、黃金分開看；帳戶有外幣或黃金時才出現切換
-  const KIND = { stock: c => !isFX(c), fx: c => isCur(c), gold: c => isGold(c) }, has = k => m.holds.some(h => KIND[k](h.code)) || m.realList.some(r => KIND[k](r.code));
-  const kinds = ['stock'].concat(has('fx') ? ['fx'] : [], has('gold') ? ['gold'] : []), kind = kinds.includes(V.plKind) ? V.plKind : 'stock', inKind = c => KIND[kind](c);
-  const kindBar = kinds.length > 1 && (V.ledger === 'hold' || V.ledger === 'real') ? `<div class="seg kind-seg" role="group" aria-label="股票、外幣或黃金" style="grid-template-columns:repeat(${kinds.length},1fr)">${kinds.map(k => `<button data-a="plKind" data-v="${k}" aria-pressed="${kind === k}">${({ stock: '股票', fx: '外幣', gold: '黃金' })[k]}</button>`).join('')}</div>` : '';
+  const KIND = { stock: c => !isFX(c) && !isFund(c), fund: c => isFund(c), fx: c => isCur(c), gold: c => isGold(c) }, has = k => m.holds.some(h => KIND[k](h.code)) || m.realList.some(r => KIND[k](r.code));
+  const kinds = ['stock'].concat(has('fund') ? ['fund'] : [], has('fx') ? ['fx'] : [], has('gold') ? ['gold'] : []), kind = kinds.includes(V.plKind) ? V.plKind : 'stock', inKind = c => KIND[kind](c);
+  const kindBar = kinds.length > 1 && (V.ledger === 'hold' || V.ledger === 'real') ? `<div class="seg kind-seg" role="group" aria-label="股票、外幣或黃金" style="grid-template-columns:repeat(${kinds.length},1fr)">${kinds.map(k => `<button data-a="plKind" data-v="${k}" aria-pressed="${kind === k}">${({ stock: '股票', fund: '基金', fx: '外幣', gold: '黃金' })[k]}</button>`).join('')}</div>` : '';
   if (V.ledger === 'cash') {
     sum = L('累計存入', money(m.inSum)) + L('投資總額', money(m.invest), '', 'center') + L('出金', money(m.outSum), '', 'right');
     const list = sortTx(a.txns.filter(t => ['in', 'out', 'lborrow', 'lrepay'].includes(t.type))).reverse(); // 外幣的買賣、存入、利息在外幣明細頁看，這裡不列
@@ -1216,13 +1222,13 @@ function pageLedger(a, m) {
     const amt = t => t.type === 'in' || t.type === 'lborrow' ? '+' + money(t.amount) : t.type === 'out' || t.type === 'lrepay' ? '−' + money(t.amount) : t.type === 'fxbuy' ? '−' + money(Math.round(t.qty * t.rate + (t.fee || 0))) : t.type === 'fxsell' ? '+' + money(Math.round(t.qty * t.rate - (t.fee || 0))) : '+' + fxAmt(t.cur, t.qty);
     body = list.length ? `<div class="list">${list.map(t => `<div class="row tap" data-a="editTx" data-v="${t.id}" role="button" tabindex="0" aria-label="修改這筆"><span class="tag" style="${lab[t.type][1]};white-space:nowrap">${lab[t.type][0]}</span><div class="main"><span class="t">${esc(t.memo || ({ in: '現金存入', out: '出金' })[t.type] || (t.loan ? lnName(t) : fxLine(t)))}</span><span class="st num">${roc(t.date)}${t.cur ? '・' + (t.memo ? fxLine(t) + '・' : '') + fxSub(t) : ''}</span></div><span class="num" style="font-weight:600">${amt(t)}</span>${delBtn(t.id)}</div>`).join('')}</div>` : `<div class="list"><div class="empty">還沒有存入或出金紀錄</div></div>`;
   } else if (V.ledger === 'hold') {
-    const fxv = kind !== 'stock', H = m.holds.filter(h => inKind(h.code)), nm = kind === 'gold' ? '黃金' : '外幣';
+    const fxv = kind === 'fx' || kind === 'gold', H = m.holds.filter(h => inKind(h.code)), nm = kind === 'gold' ? '黃金' : '外幣';
     const cost = H.reduce((s, h) => s + h.cost, 0), mv = H.reduce((s, h) => s + h.mv, 0), unreal = H.reduce((s, h) => s + h.pl, 0), divHeld = H.reduce((s, h) => s + (h.divRecv || 0), 0), today = H.reduce((s, h) => s + (h.today || 0), 0);
     const dm = !fxv && S.settings.plMode === 'div', u = dm ? unreal + divHeld : unreal, tRet = mv - today ? today / (mv - today) : 0;
     sum = (dm ? L('扣息後成本', money(cost - divHeld)) : L(fxv ? nm + '成本' : '持有成本', money(cost))) + L(dm ? '損益（含配息）' : fxv ? nm + '損益' : '庫存損益', money(u, { plus: true }), cls(u), 'center') + L('報酬率', arrow(u) + pct(cost ? u / cost : 0), cls(u), 'right');
     body = (fxv ? '' : `<div class="seg pl-seg" role="group" aria-label="損益計算方式"><button data-a="plMode" data-v="raw" aria-pressed="${!dm}">未扣配息</button><button data-a="plMode" data-v="div" aria-pressed="${dm}">扣除已領配息</button></div>`) + (today ? `<div class="small" style="padding:0 4px">今日損益 <b class="num ${cls(today)}">${arrow(today)}${money(today, { plus: true })}（${pct(tRet)}）</b></div>` : '') + (H.length ? holdList(H, m) : `<div class="list"><div class="empty">${fxv ? '目前沒有持有' + nm : '還沒有持股。按下方「＋」記第一筆買進。'}</div></div>`);
   } else if (V.ledger === 'real') {
-    const fxv = kind !== 'stock', nm = kind === 'gold' ? '黃金' : '外幣', RL = m.realList.filter(r => inKind(r.code)), rReal = RL.reduce((s, r) => s + r.pl, 0), rCost = RL.reduce((s, r) => s + r.cost, 0), rDiv = RL.reduce((s, r) => s + (r.div || 0), 0);
+    const fxv = kind === 'fx' || kind === 'gold', nm = kind === 'gold' ? '黃金' : '外幣', RL = m.realList.filter(r => inKind(r.code)), rReal = RL.reduce((s, r) => s + r.pl, 0), rCost = RL.reduce((s, r) => s + r.cost, 0), rDiv = RL.reduce((s, r) => s + (r.div || 0), 0);
     const dm = !fxv && S.settings.realMode === 'div', rv = r => r.pl + (dm ? r.div : 0), tot = rReal + (dm ? rDiv : 0);
     sum = L('投資成本', money(rCost)) + L(fxv ? '實收' : dm ? '實收（含股利）' : '實收（未含股利）', money(tot, { plus: true }), cls(tot), 'center') + L('報酬率', arrow(tot) + pct(rCost ? tot / rCost : 0), cls(tot), 'right');
     body = (fxv ? '' : `<div class="seg pl-seg" role="group" aria-label="實現損益計算方式"><button data-a="realMode" data-v="raw" aria-pressed="${!dm}">未含股利</button><button data-a="realMode" data-v="div" aria-pressed="${dm}">含股利</button></div>`) + (dm && rDiv ? `<div class="small" style="padding:0 4px">價差 ${money(rReal, { plus: true })} ＋ 持有期間股利 ${money(rDiv)}</div>` : '') +
@@ -1233,7 +1239,7 @@ function pageLedger(a, m) {
         <span class="hold-price"><span class="s">賣出日</span><b class="num" style="font-size:14px">${roc(r.last)}</b><span class="s num">${isFX(r.code) ? `${isGold(r.code) ? '賣出單價' : '賣出匯率'} ${fxRateTxt(r.code, r.sellAmt / r.qty)}／成本 ${fxRateTxt(r.code, r.cost / r.qty)}` : `${isJP(r.code) ? '台幣計' : ''}現賣均 ${grp(r.sellAmt / r.qty, 2)}／成本均 ${grp(r.cost / r.qty, 2)}`}</span></span>
       </span>
       <span class="hold-body">
-        <span class="kv"><span class="k">${isFX(r.code) ? '賣出金額' : '成交股數'}</span><span class="num" style="font-weight:600">${isFX(r.code) ? fxAmt(r.code, r.qty) : grp(r.qty) + ' 股'}</span><span class="s num">成本 ${money(r.cost)}</span></span>
+        <span class="kv"><span class="k">${isFX(r.code) ? '賣出金額' : isFund(r.code) ? '成交口數' : '成交股數'}</span><span class="num" style="font-weight:600">${isFX(r.code) ? fxAmt(r.code, r.qty) : qtyTxt(r.code, r.qty)}</span><span class="s num">成本 ${money(r.cost)}</span></span>
         <span class="kv" style="align-items:center;text-align:center"><span class="k">${dm ? '實收（含股利）' : '實收'}</span><span class="num ${cls(v)}" style="font-weight:700;font-size:16px">${money(v, { plus: true })}</span><span class="s num">${dm && r.div ? '股利 ' + money(r.div) : '費稅 ' + money(r.fee + r.tax)}</span></span>
         <span class="kv" style="align-items:flex-end;text-align:right"><span class="k">報酬率</span><span class="num ${cls(v)}" style="font-weight:700;font-size:16px">${arrow(v)}${pct(r.cost ? v / r.cost : 0)}</span><span class="s num">${dm && r.div ? '費稅 ' + money(r.fee + r.tax) : '&nbsp;'}</span></span>
       </span>
@@ -1299,7 +1305,7 @@ function pageStock(a, m) {
   const txs = sortTx(a.txns.filter(t => t.code === code && (t.type === 'buy' || t.type === 'sell'))).reverse();
   const cashTx = sortTx(a.txns.filter(t => t.code === code && t.type === 'cash'));
   const cum = cashTx.reduce((s, t) => s + t.amount - (t.interest || 0), 0), jp = isJP(code);
-  const yq = jp ? 'https://finance.yahoo.co.jp/quote/' + encodeURIComponent(code) : 'https://tw.stock.yahoo.com/quote/' + encodeURIComponent(code);
+  const yq = jp ? 'https://finance.yahoo.co.jp/quote/' + encodeURIComponent(isFund(code) ? code.slice(0, -2) : code) : 'https://tw.stock.yahoo.com/quote/' + encodeURIComponent(code);
   const last = cashTx[cashTx.length - 1];
   const per = last ? last.perShare : 0;
   const perYear = per * ({ 月配: 12, 雙月配: 6, 季配: 4, 半年配: 2, 年配: 1 }[st.freq] || 1);
@@ -1310,19 +1316,19 @@ function pageStock(a, m) {
   <div class="card pad" style="display:flex;flex-direction:column;gap:10px">
     <div style="display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap"><span class="num ${cls(st.chg)}" style="font-weight:700;font-size:38px;line-height:1">${st.price != null ? (jp ? jpPx(st.price) : grp(st.price, 2)) : '—'}</span>${jp && st.price != null ? `<span class="small num">≈ ${money(st.price * jpyRate(), { show: true, twd: true })}</span>` : ''}<span class="num ${cls(st.chg)}">${st.chg ? arrow(st.chg) + (st.chg > 0 ? '+' : '−') + grp(Math.abs(st.chg), 2) : ''}</span></div>
     <div class="grid2">
-      <div class="field"><label for="s-price">現價${jp ? '（日圓，' : '（'}手動更新）</label><input id="s-price" class="num" type="number" step="0.01" inputmode="decimal" value="${st.price ?? ''}" data-f="price"></div>
+      <div class="field"><label for="s-price">${isFund(code) ? '基準價額（每萬口・日圓，手動更新）' : '現價' + (jp ? '（日圓，' : '（') + '手動更新）'}</label><input id="s-price" class="num" type="number" step="0.01" inputmode="decimal" value="${st.price ?? ''}" data-f="price"></div>
       <div class="field"><label for="s-freq">配息頻率</label><select id="s-freq" data-f="freq">${['', '月配', '雙月配', '季配', '半年配', '年配'].map(f => `<option value="${f}" ${f === (st.freq || '') ? 'selected' : ''}>${f || '未設定'}</option>`).join('')}</select></div>
     </div>
     <div class="small">${st.pdate ? '股價日期 ' + roc(st.pdate) + '・' : ''}<a href="${yq}" target="_blank" rel="noopener">在 Yahoo ${jp ? 'ファイナンス' : '股市'}查價 ↗</a></div>
   </div>
   ${h ? `<div class="card pad grid2">
-    ${kv('庫存股數', jp ? grp(h.shares) + ' 股' : sharesTxt(h.shares))}${kv('持有成本', h.y ? yen(h.y.cost) + '<span class="small"> ≈ ' + money(h.cost) + '</span>' : money(h.cost))}
+    ${kv(isFund(code) ? '庫存口數' : '庫存股數', jp ? qtyTxt(code, h.shares) : sharesTxt(h.shares))}${kv('持有成本', h.y ? yen(h.y.cost) + '<span class="small"> ≈ ' + money(h.cost) + '</span>' : money(h.cost))}
     ${h.y ? kv('成交均／成本均（日圓）', grp(h.y.avgBuy, 1) + ' / ' + grp(h.y.avgCost, 1), '', '成本均已扣除這段持有領到的股息') : kv('成交均／成本均', grp(h.avgBuy, 2) + ' / ' + grp(h.avgCost, 2), '', '成本均已扣除這段持有領到的股息')}
     ${kv('損益試算', arrow(h.pl) + money(h.pl, { plus: true }), cls(h.pl))}
     ${kv('報酬率／年化', pct(h.ret) + ' / ' + pct(h.ann, 1), cls(h.pl))}
     ${kv('報酬率（含息）', pct(h.cost ? (h.pl + h.divOnPos) / h.cost : 0), cls(h.pl + h.divOnPos))}
   </div>` : `<div class="card pad small">目前沒有持股。</div>`}
-  <div class="h2row"><h2>股息記錄</h2><span class="small">每股現金（線）・除息股數（柱）</span></div>
+  <div class="h2row"><h2>${isFund(code) ? '分配金記錄' : '股息記錄'}</h2><span class="small">${isFund(code) ? '每萬口分配金（線）・萬口數（柱）' : '每股現金（線）・除息股數（柱）'}</span></div>
   <div class="card pad" style="display:flex;flex-direction:column;gap:12px">
     ${divChart(cashTx.slice(-8))}
     <div class="tiles"><div class="tile" style="background:var(--gold-soft)"><span class="small">累計最後股利</span><span class="v gold">${jp ? yen(cum) : money(cum)}</span></div><div class="tile" style="background:var(--bg)"><span class="small">領息次數</span><span class="v">${cashTx.filter(divPaid).length} 次</span></div></div>
@@ -1333,7 +1339,7 @@ function pageStock(a, m) {
       <span class="field" style="padding:6px 10px;flex-direction:row;align-items:center;gap:4px"><span class="muted">$</span><input class="num" style="width:90px;text-align:right;font-weight:600" type="number" inputmode="numeric" value="${V.budget}" data-f="budget" aria-label="想每月領的金額"></span></label>
     ${per ? `<div class="grid2" style="background:var(--bg);border-radius:12px;padding:10px 12px">${kv('需持有', grp(Math.ceil(needSh / 1000)) + ' 張', '', h ? (h.shares >= needSh ? '已有 ' + grp(Math.floor(h.shares / 1000)) + ' 張 ✓' : '還差 ' + grp(Math.ceil((needSh - h.shares) / 1000)) + ' 張') : '')}${kv('以現價需投入', money(needSh * (st.price || 0), { show: true }), '', `依最近每股 ${per} 元、${st.freq || '年配'}估算`)}</div>` : `<div class="small">有配息紀錄、並設定配息頻率後就能計算。</div>`}
   </div>`}
-  <div class="h2row"><h2>除權息公告</h2><span class="small">發放日自動入帳</span></div>
+  ${isFund(code) ? '' : `<div class="h2row"><h2>除權息公告</h2><span class="small">發放日自動入帳</span></div>
   <div class="list">
     ${evs.length ? evs.map(e => { const c = divCalc(a, code, e); return `<div class="row"><div class="main"><span class="t num">除息 ${roc(e.ex)}・發放 ${e.pay ? roc(e.pay) : '未定'}</span><span class="st">${e.cash ? '每股 ' + e.cash + ' 元' : ''}${e.stock ? '・配股 ' + e.stock + ' 元' : ''}・最後購買日 ${md(prevWeekday(e.ex))}${e.auto ? '・自動取得' : ''}</span></div><div class="r"><b class="num gold">${c.sh ? money(c.net) : '—'}</b><span class="small num">${c.sh ? grp(c.sh) + ' 股' : '未持有'}</span></div>${delBtn('ev:' + e.id)}</div>`; }).join('') : `<div class="empty">還沒有公告。上線自動資料後會自己出現，現在可先手動新增。</div>`}
     <div style="padding:12px 16px;display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--line2)">
@@ -1341,11 +1347,11 @@ function pageStock(a, m) {
       <div class="field"><label for="ev-cash">每股現金（元）</label><input id="ev-cash" class="num" type="number" step="0.0001" inputmode="decimal"></div><div class="field"><label for="ev-stock">每股股票（元）</label><input id="ev-stock" class="num" type="number" step="0.0001" inputmode="decimal" placeholder="0"></div></div>
       <button class="btn" data-a="addEvent">新增除權息公告</button>
     </div>
-  </div>
+  </div>`}
   <div class="h2row"><h2>每筆股利</h2><span class="small">最後 = 原始 − 匯費 − 利息・點一筆可修改</span></div>
   ${divRecords(sortTx(a.txns.filter(t => t.code === code && (t.type === 'cash' || t.type === 'stock'))).reverse(), false)}
   <div class="h2row"><h2>交易紀錄</h2><span class="small">點一筆可修改</span></div>
-  <div class="list">${txs.length ? txs.map(t => `<div class="row tap" data-a="editTx" data-v="${t.id}" role="button" tabindex="0" aria-label="修改這筆"><div class="main"><span class="t">${tname[t.type] || t.type}${t.type === 'buy' || t.type === 'sell' ? ' ' + grp(t.shares) + ' 股 @ ' + grp(t.price, 2) : t.type === 'cash' ? ' ' + grp(t.shares) + ' 股 × ' + t.perShare : t.type === 'stock' ? ' ' + grp(t.shares) + ' 股' : ''}${t.auto ? ' <span class="small">（自動）</span>' : ''}</span><span class="st num">${roc(t.date)}${t.fx ? '・匯率 ' + t.fx : ''}${t.fee ? '・手續費 ' + (isJP(t.code) ? yen(t.fee) : money(t.fee, { show: true })) : ''}${t.tax ? '・證交稅 ' + money(t.tax, { show: true }) : ''}${t.nhi ? '・補充保費 ' + money(t.nhi, { show: true }) : ''}</span></div><b class="num ${t.type === 'cash' ? 'gold' : ''}">${t.type === 'buy' ? '−' + txAmt(t, t.shares * t.price + (t.fee || 0)) : t.type === 'sell' ? '+' + txAmt(t, t.shares * t.price - (t.fee || 0) - (t.tax || 0)) : t.type === 'cash' ? '+' + txAmt(t, t.amount) : '+' + grp(t.shares) + ' 股'}</b>${delBtn(t.id)}</div>`).join('') : '<div class="empty">沒有紀錄</div>'}</div>
+  <div class="list">${txs.length ? txs.map(t => `<div class="row tap" data-a="editTx" data-v="${t.id}" role="button" tabindex="0" aria-label="修改這筆"><div class="main"><span class="t">${(isFund(t.code) && t.type === 'cash' ? '分配金' : tname[t.type]) || t.type}${t.type === 'buy' || t.type === 'sell' ? ' ' + qtyTxt(t.code, t.shares) + ' @ ' + grp(t.price, 2) : t.type === 'cash' ? ' ' + qtyTxt(t.code, t.shares) + ' × ' + t.perShare : t.type === 'stock' ? ' ' + grp(t.shares) + ' 股' : ''}${t.auto ? ' <span class="small">（自動）</span>' : ''}</span><span class="st num">${roc(t.date)}${t.fx ? '・匯率 ' + t.fx : ''}${t.fee ? '・手續費 ' + (isJP(t.code) ? yen(t.fee) : money(t.fee, { show: true })) : ''}${t.tax ? '・證交稅 ' + money(t.tax, { show: true }) : ''}${t.nhi ? '・補充保費 ' + money(t.nhi, { show: true }) : ''}</span></div><b class="num ${t.type === 'cash' ? 'gold' : ''}">${t.type === 'buy' ? '−' + txAmt(t, t.shares * t.price + (t.fee || 0)) : t.type === 'sell' ? '+' + txAmt(t, t.shares * t.price - (t.fee || 0) - (t.tax || 0)) : t.type === 'cash' ? '+' + txAmt(t, t.amount) : '+' + grp(t.shares) + ' 股'}</b>${delBtn(t.id)}</div>`).join('') : '<div class="empty">沒有紀錄</div>'}</div>
   <div style="display:flex;gap:10px"><a class="btn" href="${yq}" target="_blank" rel="noopener">看線圖</a><button class="btn primary" style="flex:1" data-a="add" data-v="buy" data-code="${esc(code)}">記一筆 ${esc(code)}</button></div>
   ${(() => { const nAll = a.txns.filter(t => t.code === code).length; if (!nAll) return ''; const k = 'stk:' + code, armed = V.armed === k; return `<button class="btn ${armed ? 'danger' : 'ghost'}" style="width:100%;margin-top:4px" data-a="del" data-v="${esc(k)}">${armed ? `確定刪除 ${esc(code)} 的 ${nAll} 筆紀錄（買賣＋股利）` : `刪除這檔（${esc(code)} 全部紀錄）`}</button>`; })()}`;
 }
@@ -1362,7 +1368,7 @@ function divChart(list) {
     const cx = L + step * i + step / 2, y = yS(t.shares);
     g += `<rect x="${(cx - bw / 2).toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${(H - B - y).toFixed(1)}" rx="4" fill="var(${i === n - 1 ? '--gold' : '--gold-bar'})"/>`;
     g += `<text x="${cx.toFixed(1)}" y="${H - B + 14}" text-anchor="middle" font-size="10" fill="var(--muted)" font-family="Outfit">${md(t.date)}</text>`;
-    if (n <= 6) g += `<text x="${cx.toFixed(1)}" y="${H - B + 27}" text-anchor="middle" font-size="9" fill="var(--muted)" font-family="Outfit">${grp(t.shares / 1000, t.shares % 1000 ? 1 : 0)}張</text>`;
+    if (n <= 6) g += `<text x="${cx.toFixed(1)}" y="${H - B + 27}" text-anchor="middle" font-size="9" fill="var(--muted)" font-family="Outfit">${isFund(t.code) ? grp(t.shares, 0) + '萬口' : grp(t.shares / 1000, t.shares % 1000 ? 1 : 0) + '張'}</text>`;
     pts.push([cx, yP(t.perShare || 0)]);
   });
   g += `<path d="${pts.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' ')}" fill="none" stroke="var(--accent)" stroke-width="2.5"/>`;
@@ -1558,6 +1564,7 @@ const MANUAL = [
     ['資金：存入／出金', '錢轉進或轉出證券戶時記。存入會增加帳戶餘額和投資總額。'],
     ['股票交易：買進／賣出', '輸入代號、張數或股數、成交價，手續費和證交稅會依帳戶的折扣自動算，也可以自己改成券商實際金額。同一天的當沖，App 會先算買進再算賣出。'],
     ['股利', '選股票和除權息日期，App 會依當天前一天的庫存自動帶入股數、配發現金、匯費與二代健保。「利息」欄只在股利有被扣借款利息時才填。'],
+    ['日本基金：買進／賣出', '「股票交易」代號欄輸入 8 碼的協會代號（例如 03311187、9I31223A），選「日本基金」。數量填「口數」，價格填每萬口的基準價額（日圓），金額＝口數 × 基準價額 ÷ 10,000，存檔時依入帳匯率換成台幣。基準價額每個交易日從 Yahoo!ファイナンス 自動更新；分配金在「股利」記，填每萬口分配金。帳本的庫存／實現損益可切到「基金」分開看。'],
     ['外幣：買進／賣出', '用台幣換外幣（買進）或把外幣換回台幣（賣出），填成交匯率與手續費。外幣金額、匯率、台幣金額填好任兩個，第三個會自動算出來（會改最久沒動的那一個），例如只知道花了多少台幣、買到多少美元，就能反算匯率。'],
     ['外幣：存入', '外幣從外面進帳（例如領日幣薪水）時用。不扣台幣餘額，依入帳匯率換算算進投資總額，之後賣出就能算出真正的匯差。'],
     ['外幣：利息', '外幣定存利息，以零成本加進持有的外幣。'],
@@ -1658,19 +1665,19 @@ function contextType() {
 function openSheet(type, code) {
   const a = acc(), m = compute(a);
   V.sheet = { type: type || contextType(), accId: a.id, code: code || (V.page === 'stock' && V.code) || '', date: todayISO(), unit: 'lot', feeTouched: false, taxTouched: false, rate: null, f: {}, filledFor: null, cashTouched: false, sshTouched: false, otherTouched: false };
-  V.sheet.wasJP = isJP(V.sheet.code);
+  V.sheet.wasJP = jpKind(V.sheet.code);
   if (V.page === 'fx' && V.code && isCur(V.code)) V.sheet.cur = V.code;
   render();
 }
 function openEdit(id) {
   const a = acc(), t = a.txns.find(x => x.id === id); if (!t) return;
   if (t.pair && t.type !== 'cash') { const c = a.txns.find(x => x.pair === t.pair && x.type === 'cash'); if (c) return openEdit(c.id); }
-  const sh = { type: t.type, accId: a.id, code: t.code || '', date: t.date, unit: 'lot', feeTouched: false, taxTouched: false, rate: null, f: { memo: t.memo || '' }, filledFor: null, cashTouched: false, sshTouched: false, otherTouched: false, editId: id, editAcc: a.id, keepEv: t.ev, wasJP: isJP(t.code) };
+  const sh = { type: t.type, accId: a.id, code: t.code || '', date: t.date, unit: 'lot', feeTouched: false, taxTouched: false, rate: null, f: { memo: t.memo || '' }, filledFor: null, cashTouched: false, sshTouched: false, otherTouched: false, editId: id, editAcc: a.id, keepEv: t.ev, wasJP: jpKind(t.code) };
   if (t.type === 'buy' || t.type === 'sell') {
-    sh.unit = t.shares % 1000 === 0 && !isJP(t.code) ? 'lot' : 'sh'; if (t.fx) sh.f.fx = String(t.fx); sh.f.qty = String(sh.unit === 'lot' ? t.shares / 1000 : t.shares); sh.f.price = String(t.price);
+    sh.unit = t.shares % 1000 === 0 && !isJP(t.code) ? 'lot' : 'sh'; if (t.fx) sh.f.fx = String(t.fx); sh.f.qty = String(isFund(t.code) ? Math.round(t.shares * FU) : sh.unit === 'lot' ? t.shares / 1000 : t.shares); sh.f.price = String(t.price);
     sh.feeTouched = true; sh.f.fee = String(t.fee || 0); if (t.type === 'sell') { sh.taxTouched = true; sh.f.tax = String(t.tax || 0); }
   } else if (t.type === 'cash' || t.type === 'stock') {
-    sh.type = 'div'; sh.filledFor = t.code; if (t.shares) sh.f.held = String(t.shares);
+    sh.type = 'div'; sh.filledFor = t.code; if (t.shares) sh.f.held = String(isFund(t.code) ? Math.round(t.shares * FU) : t.shares);
     if (t.type === 'cash') { sh.f.per = t.perShare != null ? String(t.perShare) : ''; sh.f.perStock = ''; sh.cashTouched = true; sh.f.cash = String(origOf(t)); sh.otherTouched = true; sh.f.other = String(t.other || 0); sh.f.interest = t.interest ? String(t.interest) : ''; if (t.iloan) { sh.iloan = t.iloan; sh.itr = t.itr || null; } if (t.pair) { sh.pairOf = t.pair; const q = a.txns.find(y => y.pair === t.pair && y.type === 'lrepay'); if (q) sh.f.dprin = String(q.amount); } if (isJP(t.code)) { sh.wtaxTouched = true; sh.f.wtax = String(t.wtax || 0); if (t.fx) sh.f.fx = String(t.fx); } }
     else { delete sh.f.held; sh.f.per = ''; sh.f.perStock = t.perShare != null ? String(t.perShare) : ''; sh.sshTouched = true; sh.f.stockSh = String(t.shares); sh.cashTouched = true; sh.f.cash = ''; }
   } else if (t.type.startsWith('fx')) { sh.cur = t.cur; if (t.cur === 'GOLD') sh.type = t.type === 'fxsell' ? 'gsell' : 'gbuy'; sh.fxLast = ['fxrate', 'fqty']; sh.f.fqty = String(t.qty); if (t.rate) sh.f.fxrate = String(t.rate); if (t.fee) sh.f.fee = String(t.fee); }
@@ -1692,7 +1699,7 @@ function divPrefill(a, sh) { // 查詢／試算股利: fill per-share amounts fr
 function divForm(a, sh) { // live dividend math from 庫存 × 每股股利; every field can be overridden
   const f = sh.f, m = compute(a);
   const curHeld = sh.date && sh.date <= todayISO() ? sharesAt(a, sh.code, sh.date) : ((m.holds.find(h => h.code === sh.code) || {}).shares || 0);
-  const held = f.held != null && f.held !== '' ? num(f.held) : curHeld;
+  const held = f.held != null && f.held !== '' ? num(f.held) / (isFund(sh.code) ? FU : 1) : curHeld;
   const per = num(f.per), perStock = num(f.perStock);
   const cash = sh.cashTouched ? num(f.cash) : Math.round(held * per);
   const stockSh = sh.sshTouched ? Math.round(num(f.stockSh)) : Math.floor(held * perStock / 10);
@@ -1720,7 +1727,7 @@ function renderSheetInner(only) {
   if (t === 'buy' || t === 'sell') {
     const jp = isJP(sh.code), fx = f.fx != null && f.fx !== '' ? num(f.fx) : jpyRate();
     const qty = num(f.qty), price = f.price != null && f.price !== '' ? num(f.price) : (S.stocks[sh.code] && S.stocks[sh.code].price) || 0;
-    const shares = sh.unit === 'lot' && !jp ? qty * 1000 : qty, amt = shares * price;
+    const fund = isFund(sh.code), shares = fund ? qty / FU : sh.unit === 'lot' && !jp ? qty * 1000 : qty, amt = shares * price;
     const rate = sh.rate != null ? sh.rate : +(0.1425 * a.disc).toFixed(4);
     const fee = sh.feeTouched ? num(f.fee) : (amt > 0 && !jp ? Math.max(a.min, Math.floor(amt * rate / 100)) : 0);
     const tax = t === 'sell' ? (sh.taxTouched ? num(f.tax) : Math.floor(amt * taxRate(sh.code, sh.date))) : 0;
@@ -1729,17 +1736,17 @@ function renderSheetInner(only) {
     body = stockPicker + `
       <div class="grid2">
         ${dateF('成交日期')}
-        <div class="field focus"><span class="k" style="display:flex;justify-content:space-between">成交數量${jp ? '<span>股</span>' : `<span><button class="btn small ghost" style="height:22px;padding:0 6px;${sh.unit === 'lot' ? 'color:var(--accent);font-weight:700' : ''}" data-a="unit" data-v="lot">張</button><button class="btn small ghost" style="height:22px;padding:0 6px;${sh.unit === 'sh' ? 'color:var(--accent);font-weight:700' : ''}" data-a="unit" data-v="sh">股</button></span>`}</span><input class="bignum" type="text" inputmode="decimal" value="${esc(f.qty ?? '')}" data-s="qty" aria-label="成交數量" placeholder="0"></div>
+        <div class="field focus"><span class="k" style="display:flex;justify-content:space-between">成交數量${jp ? (fund ? '<span>口</span>' : '<span>股</span>') : `<span><button class="btn small ghost" style="height:22px;padding:0 6px;${sh.unit === 'lot' ? 'color:var(--accent);font-weight:700' : ''}" data-a="unit" data-v="lot">張</button><button class="btn small ghost" style="height:22px;padding:0 6px;${sh.unit === 'sh' ? 'color:var(--accent);font-weight:700' : ''}" data-a="unit" data-v="sh">股</button></span>`}</span><input class="bignum" type="text" inputmode="decimal" value="${esc(f.qty ?? '')}" data-s="qty" aria-label="成交數量" placeholder="0"></div>
       </div>
-      ${t === 'sell' ? `<button class="btn small" data-a="allHeld" style="align-self:flex-start;color:var(--accent)" ${held ? '' : 'disabled'}>庫存選擇：${grp(held)} 股・全部帶入</button>` : ''}
+      ${t === 'sell' ? `<button class="btn small" data-a="allHeld" style="align-self:flex-start;color:var(--accent)" ${held ? '' : 'disabled'}>庫存選擇：${qtyTxt(sh.code, held)}・全部帶入</button>` : ''}
       <div class="grid2">
-        ${field('x-price', jp ? '成交價格（日圓）' : '成交價格', inp('x-price', 'price', f.price ?? (S.stocks[sh.code] && S.stocks[sh.code].price), 'class="bignum" type="text" step="0.01" inputmode="decimal"'))}
+        ${field('x-price', fund ? '基準價額（每萬口，日圓）' : jp ? '成交價格（日圓）' : '成交價格', inp('x-price', 'price', f.price ?? (S.stocks[sh.code] && S.stocks[sh.code].price), 'class="bignum" type="text" step="0.01" inputmode="decimal"'))}
         ${jp ? field('x-fee', '手續費（日圓，依券商填）', inp('x-fee', 'fee', fee, 'class="num" type="text" inputmode="decimal"')) + field('x-fx', '入帳匯率（1 日圓＝台幣）', inp('x-fx', 'fx', f.fx ?? jpyRate(), 'class="num" type="text" inputmode="decimal"')) : `<div class="field"><label for="x-fee">手續費（可自行修改）</label><div style="display:flex;gap:6px;align-items:center"><input id="x-fee" class="num" type="text" value="${fee}" data-s="fee" style="flex:1"><span style="display:flex;align-items:center;gap:2px;border-left:1px solid var(--line);padding-left:6px"><input id="x-rate" class="num" type="text" inputmode="decimal" value="${rate}" data-s="rate" aria-label="手續費率" style="width:62px;text-align:right"><span class="unit">%</span></span></div></div>`}
         ${t === 'sell' && !jp ? field('x-tax', `證交稅（${grp(taxRate(sh.code, sh.date) * 100, 1)}%）`, inp('x-tax', 'tax', tax, 'class="num" type="text"')) : ''}
         <div class="field" data-live="net" style="background:var(--sunk);border-color:var(--sunk)"><span class="k">淨收付</span><b class="num ${net < 0 ? '' : 'up'}" style="font-size:22px">${net < 0 ? '−' : '+'}${jp ? '¥' : '$'}${grp(Math.abs(Math.round(net)))}</b>${jp ? `<span class="small num">≈ ${net < 0 ? '−' : '+'}$${grp(Math.abs(Math.round(net * fx)))}</span>` : ''}</div>
       </div>
       ${memoF()}
-      <p class="small" data-live="hint" style="margin:0">${grp(shares)} 股・${jp ? '日股 100 股一單位；價格、手續費用日圓填，存檔時依入帳匯率換成台幣計入帳戶；日本沒有證交稅' : '手續費率預設 0.1425% × ' + a.disc + ' 折'}${t === 'sell' ? '・目前持有 ' + grp(held) + ' 股' : ''}</p>`;
+      <p class="small" data-live="hint" style="margin:0">${fund ? `${qtyTxt(sh.code, shares)}・日本基金：數量填「口數」、價格填每萬口的基準價額（日圓），金額＝口數 × 基準價額 ÷ 10,000；存檔時依入帳匯率換成台幣${t === 'sell' ? '・目前持有 ' + qtyTxt(sh.code, held) : ''}` : `${grp(shares)} 股・`}${fund ? '' : jp ? '日股 100 股一單位；價格、手續費用日圓填，存檔時依入帳匯率換成台幣計入帳戶；日本沒有證交稅' : '手續費率預設 0.1425% × ' + a.disc + ' 折'}${t === 'sell' && !fund ? '・目前持有 ' + grp(held) + ' 股' : ''}</p>`;
   } else if (t === 'div') {
     if (sh.code && sh.filledFor !== sh.code && f.per == null && f.perStock == null) divPrefill(a, sh);
     const d = divForm(a, sh);
@@ -1748,12 +1755,12 @@ function renderSheetInner(only) {
     body = stockPicker + `
       ${dateF('除權息日期')}
       <div class="grid2">
-        ${field('x-held', `除權息前庫存（股）<span data-live="tag-held" style="color:var(--accent);font-size:11px">${f.held != null && f.held !== '' ? '' : '　自動帶入'}</span>`, inp('x-held', 'held', f.held ?? d.curHeld, 'class="num" type="text" inputmode="numeric"'))}
+        ${field('x-held', `${isFund(sh.code) ? '分配金基準日口數' : '除權息前庫存（股）'}<span data-live="tag-held" style="color:var(--accent);font-size:11px">${f.held != null && f.held !== '' ? '' : '　自動帶入'}</span>`, inp('x-held', 'held', f.held ?? (isFund(sh.code) ? Math.round(d.curHeld * FU) : d.curHeld), 'class="num" type="text" inputmode="numeric"'))}
         ${d.jp ? field('x-fx', '入帳匯率（1 日圓＝台幣）', inp('x-fx', 'fx', f.fx ?? jpyRate(), 'class="num" type="text" inputmode="decimal"')) : field('x-int', '利息（手動填入）' + (() => { const ym = (sh.date || todayISO()).slice(0, 7), li = a.txns.filter(x => x.type === 'loan' && x.date.slice(0, 7) === ym && x.id !== sh.editId).reduce((s2, x) => s2 + x.amount, 0); return li ? `<span style="color:#c0392b;font-size:11px">　本月借款頁已記利息 $${grp(li)}，不用再填</span>` : ''; })(), inp('x-int', 'interest', f.interest, 'class="num" type="text" inputmode="numeric" placeholder="0"'))}
-        ${field('x-pst', '每股股票股利（元）', inp('x-pst', 'perStock', f.perStock, 'class="num" type="text" step="0.0001" inputmode="decimal" placeholder="0"'))}
-        ${field('x-per', d.jp ? '每股現金股利（日圓）' : '每股現金股利（元）', inp('x-per', 'per', f.per, 'class="num" type="text" step="0.0001" inputmode="decimal" placeholder="0"'))}
+        ${isFund(sh.code) ? '' : field('x-pst', '每股股票股利（元）', inp('x-pst', 'perStock', f.perStock, 'class="num" type="text" step="0.0001" inputmode="decimal" placeholder="0"'))}
+        ${field('x-per', isFund(sh.code) ? '每萬口分配金（日圓）' : d.jp ? '每股現金股利（日圓）' : '每股現金股利（元）', inp('x-per', 'per', f.per, 'class="num" type="text" step="0.0001" inputmode="decimal" placeholder="0"'))}
         ${field('x-cash', '配發現金' + autoTag(sh.cashTouched, 'cash'), inp('x-cash', 'cash', d.cash || '', 'class="bignum" type="text" inputmode="numeric" placeholder="0"'), 'focus')}
-        ${field('x-ssh', '配發股數' + autoTag(sh.sshTouched, 'ssh'), inp('x-ssh', 'stockSh', d.stockSh || '', 'class="bignum" type="text" inputmode="numeric" placeholder="0"'))}
+        ${isFund(sh.code) ? '' : field('x-ssh', '配發股數' + autoTag(sh.sshTouched, 'ssh'), inp('x-ssh', 'stockSh', d.stockSh || '', 'class="bignum" type="text" inputmode="numeric" placeholder="0"'))}
         ${field('x-other', (d.jp ? '其他費用（券商手續費等，日圓）' : '其他費用（匯費、補充保費）') + autoTag(sh.otherTouched, 'other'), inp('x-other', 'other', d.other || '', 'class="num" type="text" inputmode="numeric" placeholder="0"'))}
         ${LOAN_PLUS && !d.jp && (a.loans || []).length ? (() => { const TR = loanTranches(a, sh.pairOf).filter(x => !x.paidOff || x.id === sh.itr).filter((x, i, arr) => !lnMerge((a.loans || []).find(y => y.id === x.loanId)) || x.id === sh.itr || arr.findIndex(y => y.loanId === x.loanId) === i); return field('x-iloan', '利息付給哪筆借款', `<select id="x-iloan" data-s="iloan"><option value="">不指定</option>${TR.map(x => `<option value="${esc(x.id)}" ${x.id === sh.itr ? 'selected' : ''}>${esc(x.name)}${TR.filter(y => y.loanId === x.loanId).length > 1 && !lnMerge((a.loans || []).find(y => y.id === x.loanId)) ? '・' + roc(x.date) : ''}</option>`).join('')}</select>`); })() : ''}
         ${d.jp ? field('x-wtax', `日本扣稅（${grp(JP_TAX * 100, 3)}%）` + autoTag(sh.wtaxTouched, 'wtax'), inp('x-wtax', 'wtax', d.wtax || '', 'class="num" type="text" inputmode="numeric" placeholder="0"')) : ''}
@@ -1864,14 +1871,14 @@ function findEvent(code, a) {
 function saveSheet() {
   const sh = V.sheet, gold = sh.type === 'gbuy' || sh.type === 'gsell', t = gold ? (sh.type === 'gbuy' ? 'fxbuy' : 'fxsell') : sh.type, f = sh.f;
   if (gold) sh.cur = 'GOLD';
-  const code = (sh.code || '').trim().toUpperCase();
+  const code = normCode(sh.code);
   const need = ['buy', 'sell', 'div'].includes(t);
   if (need && !code) return toast('請填股票代號');
   let a0 = sheetAcc(); const m = compute(a0);
   let txs = [];
   const base = { date: sh.date || todayISO(), memo: (f.memo || '').trim() || undefined };
   if (t === 'buy' || t === 'sell') {
-    const jp = isJP(code), qty = num(f.qty), shares = Math.round(sh.unit === 'lot' && !jp ? qty * 1000 : qty);
+    const jp = isJP(code), qty = num(f.qty), shares = isFund(code) ? Math.round(qty) / FU : Math.round(sh.unit === 'lot' && !jp ? qty * 1000 : qty);
     const price = f.price != null && f.price !== '' ? num(f.price) : (S.stocks[code] && S.stocks[code].price) || 0;
     if (!(shares > 0)) return toast('請填成交數量');
     if (!(price > 0)) return toast('請填成交價格');
@@ -1881,7 +1888,7 @@ function saveSheet() {
     if (t === 'sell') {
       let held = (m.holds.find(h => h.code === code) || {}).shares || 0;
       if (sh.editId) { const o = (S.accounts.find(x => x.id === sh.editAcc) || a0).txns.find(x => x.id === sh.editId); if (o && o.type === 'sell' && o.code === code && sh.editAcc === a0.id) held += o.shares; }
-      if (mode !== 'demo' && shares > held) return toast(`只持有 ${grp(held)} 股，不能賣 ${grp(shares)} 股`);
+      if (mode !== 'demo' && shares > held) return toast(`只持有 ${qtyTxt(code, held)}，不能賣 ${qtyTxt(code, shares)}`);
       tx.tax = jp ? 0 : sh.taxTouched ? num(f.tax) : Math.floor(amt * taxRate(code, tx.date));
     }
     txs.push(tx);
@@ -2069,7 +2076,7 @@ document.addEventListener('click', e => {
     case 'closeSheet': V.sheet = null; break;
     case 'syncNow': syncNow(); return;
     case 'editTx': openEdit(v); return;
-    case 'allHeld': { const h = compute(sheetAcc()).holds.find(x => x.code === V.sheet.code); if (h) { V.sheet.unit = 'sh'; V.sheet.f.qty = String(h.shares); } break; }
+    case 'allHeld': { const h = compute(sheetAcc()).holds.find(x => x.code === V.sheet.code); if (h) { V.sheet.unit = 'sh'; V.sheet.f.qty = String(isFund(h.code) ? Math.round(h.shares * FU) : h.shares); } break; }
     case 'browseDemo': V.needLogin = false; V.browseDemo = true; break;
     case 'showLogin': V.needLogin = true; V.browseDemo = false; FB.err = ''; break;
     case 'googleLogin': {
@@ -2148,7 +2155,7 @@ document.addEventListener('input', e => {
   const el = e.target;
   if (el.dataset.s && V.sheet) {
     const k = el.dataset.s, sh = V.sheet;
-    if (k === 'code') { sh.code = el.value.trim().toUpperCase(); if (!sh.nameTouched) { delete sh.f.name; const n = $('#x-name'); if (n) n.value = stockName(sh.code); } showSugg(el.value); }
+    if (k === 'code') { sh.code = normCode(el.value); if (!sh.nameTouched) { delete sh.f.name; const n = $('#x-name'); if (n) n.value = stockName(sh.code); } showSugg(el.value); }
     else if (k === 'name') { sh.f.name = el.value; sh.nameTouched = el.value.trim() !== ''; }
     else if (k === 'acc') { sh.accId = el.value; renderSheet(); return; }
     else if (k === 'iloan') { const x = el.value ? loanTranches(sheetAcc(), sh.pairOf).find(y => y.id === el.value) : null; sh.itr = x ? x.id : null; sh.iloan = x ? x.loanId : null; delete sh.f.dprin; renderSheet(); return; }
@@ -2207,6 +2214,8 @@ function suggestCodes(q) {
   const res = out.filter(x => JP_ON || !isJP(x[3])).slice(0, 5).map(x => ({ code: x[3], name: x[4], held: held.has(x[3]) }));
   const jq = JP_ON && /^\d{3}[0-9A-Z](\.T?)?$/.test(Q) ? Q.replace(/\.T?$/, '') + '.T' : null; // 輸入 4 碼時多一個日股選項
   if (jq && !res.some(x => x.code === jq)) { res.splice(Math.min(res.length, 4), 0, { code: jq, name: TW_NAMES[jq] || '日股（東證）', held: held.has(jq) }); res.length = Math.min(res.length, 5); }
+  const fq = JP_ON && /^[0-9A-Z]{8}(\.F?)?$/.test(Q) ? Q.replace(/\.F?$/, '') + '.F' : null; // 輸入 8 碼協會代號時多一個日本基金選項
+  if (fq && !res.some(x => x.code === fq)) { res.unshift({ code: fq, name: (S.stocks[fq] && S.stocks[fq].name) || '日本基金（協會代號）', held: held.has(fq) }); res.length = Math.min(res.length, 5); }
   return res;
 }
 function hl(text, q) { const i = text.toUpperCase().indexOf(q.toUpperCase()); return i < 0 ? esc(text) : esc(text.slice(0, i)) + '<mark>' + esc(text.slice(i, i + q.length)) + '</mark>' + esc(text.slice(i + q.length)); }
@@ -2228,7 +2237,7 @@ function showSugg(q) {
   const list = suggestCodes(q);
   if (!list.length || (list.length === 1 && list[0].code === String(q).trim().toUpperCase())) { box.hidden = true; box.innerHTML = ''; return; }
   suggIdx = 0;
-  box.innerHTML = list.map((x, i) => `<button type="button" role="option" data-pick="${esc(x.code)}" class="${i === 0 ? 'on' : ''}"><b>${hl(x.code, q.trim())}</b><span>${hl(x.name, q.trim())}</span>${isJP(x.code) ? '<span class="tag jp-tag">日股</span>' : ''}${x.held ? '<span class="tag">持有中</span>' : ''}</button>`).join('');
+  box.innerHTML = list.map((x, i) => `<button type="button" role="option" data-pick="${esc(x.code)}" class="${i === 0 ? 'on' : ''}"><b>${hl(x.code, q.trim())}</b><span>${hl(x.name, q.trim())}</span>${jpTag(x.code)}${x.held ? '<span class="tag">持有中</span>' : ''}</button>`).join('');
   box.hidden = false;
 }
 // 目標張數、借款卡、大盤追蹤股票左右滑：更新圓點、記住目前位置
@@ -2246,7 +2255,7 @@ function tgtSugg(q) {
   q = String(q || '').trim();
   const list = q ? suggestCodes(q) : [];
   if (!list.length) { box.hidden = true; box.innerHTML = ''; return; }
-  box.innerHTML = list.map((x, i) => `<button type="button" role="option" data-tpick="${esc(x.code)}" class="${i === 0 ? 'on' : ''}"><b>${hl(x.code, q)}</b><span>${hl(x.name, q)}</span>${isJP(x.code) ? '<span class="tag jp-tag">日股</span>' : ''}${x.held ? '<span class="tag">持有中</span>' : ''}</button>`).join('');
+  box.innerHTML = list.map((x, i) => `<button type="button" role="option" data-tpick="${esc(x.code)}" class="${i === 0 ? 'on' : ''}"><b>${hl(x.code, q)}</b><span>${hl(x.name, q)}</span>${jpTag(x.code)}${x.held ? '<span class="tag">持有中</span>' : ''}</button>`).join('');
   box.hidden = false;
 }
 document.addEventListener('input', e => { if (e.target.id === 'tgt-code') tgtSugg(e.target.value); });
@@ -2298,7 +2307,7 @@ function pickCode(code) {
   sh.cashTouched = sh.sshTouched = sh.otherTouched = sh.wtaxTouched = false; sh.ev = null; sh.filledFor = null;
   hideSugg(); if (sheetLayoutChanged()) renderSheet(); else refreshSheetTotals();
 }
-function sheetLayoutChanged() { const sh = V.sheet, j = isJP(sh.code); if (!!sh.wasJP === j) return false; sh.wasJP = j; return true; }
+function sheetLayoutChanged() { const sh = V.sheet, j = jpKind(sh.code); if (sh.wasJP === j) return false; sh.wasJP = j; return true; }
 document.addEventListener('pointerdown', e => { const b = e.target.closest('[data-pick]'); if (b) { e.preventDefault(); pickCode(b.dataset.pick); } else if (!e.target.closest('#x-code') && !e.target.closest('#x-sugg')) hideSugg(); });
 document.addEventListener('focusin', e => { if (e.target.id === 'x-code' && V.sheet && V.sheet.type === 'sell') showSugg(e.target.value); });
 document.addEventListener('click', e => { if (e.target.id === 'x-code' && V.sheet && V.sheet.type === 'sell') showSugg(e.target.value); });
@@ -2394,7 +2403,7 @@ function xlsxSheets(a) {
     else if (amt == null && (t.type === 'fxbuy' || t.type === 'fxin')) amt = -(t.qty * t.rate + (t.fee || 0));
     else if (amt == null && t.type === 'fxsell') amt = t.qty * t.rate - (t.fee || 0);
     else if (amt != null && /^(out|loan|lrepay)$/.test(t.type)) amt = -amt;
-    tx.push([t.date, (t.cur === 'GOLD' ? ({ fxbuy: '買黃金', fxsell: '賣黃金' })[t.type] || XT[t.type] : XT[t.type] || t.type) + (jp ? '（日圓）' : ''), code, nm(code), qty != null ? { v: +qty, s: 2 } : '', t.price != null ? F(t.price) : t.rate != null ? { v: +t.rate, s: 5 } : '',
+    tx.push([t.date, (t.cur === 'GOLD' ? ({ fxbuy: '買黃金', fxsell: '賣黃金' })[t.type] || XT[t.type] : XT[t.type] || t.type) + (jp ? '（日圓）' : ''), code, nm(code), qty != null ? { v: isFund(t.code) ? Math.round(qty * FU) : +qty, s: 2 } : '', t.price != null ? F(t.price) : t.rate != null ? { v: +t.rate, s: 5 } : '',
       t.fee != null ? I(t.fee) : '', t.tax != null ? I(t.tax) : '', amt != null ? I(amt) : '', t.type === 'cash' ? I(origOf(t)) : '', t.type === 'cash' ? I((t.other || 0) + (t.wtax || 0)) : '', t.interest ? I(t.interest) : '',
       [t.loan && LN[t.loan] ? LN[t.loan] : '', t.src ? XSRC[t.src] || t.src : ''].filter(Boolean).join('・'), t.memo || '']);
   }
